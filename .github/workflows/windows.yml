@@ -3,6 +3,7 @@ name: Build Layer Depot for Windows
 on:
   push:
     branches: [main]
+    tags: ['v[0-9]*']
   schedule:
     - cron: '23 7 * * 1'
   workflow_dispatch:
@@ -38,7 +39,19 @@ jobs:
           }
           exit $LASTEXITCODE
       - run: npm run build
-      - run: npm exec -- electron-builder --config electron-builder.yml --win --publish never
+      - name: Package Layer Depot
+        shell: pwsh
+        run: |
+          if ($env:GITHUB_REF_TYPE -eq "tag") {
+            $version = node -p "require('./package.json').version"
+            if ($env:GITHUB_REF_NAME -ne "v$version") {
+              throw "The release tag must match package.json version $version."
+            }
+            npm exec -- electron-builder --config electron-builder.yml --win portable --x64 --publish never
+          } else {
+            npm exec -- electron-builder --config electron-builder.yml --win --publish never
+          }
+          exit $LASTEXITCODE
       - name: Verify the packaged Windows app and embedded OrcaSlicer
         shell: pwsh
         run: |
@@ -64,3 +77,28 @@ jobs:
             release/*.exe
             release/*.zip
           if-no-files-found: error
+
+  publish:
+    if: github.ref_type == 'tag'
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Layer-Depot-Windows-x64-pinned-orca
+          path: release
+      - name: Publish portable Windows EXE
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          shopt -s nullglob
+          assets=(release/*-Portable.exe)
+          if [[ ${#assets[@]} -ne 1 ]]; then
+            echo "Expected one Windows portable EXE."
+            exit 1
+          fi
+          gh release upload "$RELEASE_TAG" "${assets[0]}" --repo "$GITHUB_REPOSITORY"
+          gh release edit "$RELEASE_TAG" --draft=false --repo "$GITHUB_REPOSITORY"
