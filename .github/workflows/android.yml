@@ -8,6 +8,11 @@ on:
       - '.github/workflows/android.yml'
   workflow_dispatch:
   workflow_call:
+    inputs:
+      source_ref:
+        description: Commit to build for a release recovery
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -17,6 +22,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.source_ref || github.ref }}
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -25,8 +32,12 @@ jobs:
           cache-dependency-path: |
             android/**/*.gradle
             android/gradle/wrapper/gradle-wrapper.properties
-      - name: Install Android build packages
-        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+      - name: Set up Android SDK and build tools
+        uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
+        with:
+          cmdline-tools-version: '13114758'
+          log-accepted-android-sdk-licenses: 'false'
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
       - name: Test and build debug-signed APK
         working-directory: android
         run: ./gradlew --no-daemon testDebugUnitTest assembleDebug

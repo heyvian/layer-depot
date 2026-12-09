@@ -1,0 +1,134 @@
+name: Recover a Layer Depot release
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Existing release tag and draft, such as v0.2.0
+        type: string
+        required: true
+      windows_run_id:
+        description: Windows workflow run ID for that tag
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      source_sha: ${{ steps.source.outputs.sha }}
+    steps:
+      - name: Match the Windows run to the existing tagged commit
+        id: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          WINDOWS_RUN_ID: ${{ inputs.windows_run_id }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$RELEASE_TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ||
+                ! "$WINDOWS_RUN_ID" =~ ^[1-9][0-9]*$ ]]; then
+            echo "Use a release tag such as v0.2.0 and a numeric Windows workflow run ID." >&2
+            exit 1
+          fi
+
+          gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$RELEASE_TAG" >/dev/null
+          sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/$RELEASE_TAG" --jq '.sha')
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$WINDOWS_RUN_ID" |
+            jq -e --arg tag "$RELEASE_TAG" --arg sha "$sha" '
+              .path == ".github/workflows/windows.yml" and
+              .event == "push" and
+              .head_branch == $tag and
+              .head_sha == $sha
+            ' >/dev/null || {
+              echo "The Windows run must belong to this workflow, tag, and commit." >&2
+              exit 1
+            }
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
+  android:
+    needs: validate
+    uses: ./.github/workflows/android.yml
+    with:
+      source_ref: ${{ needs.validate.outputs.source_sha }}
+
+  publish:
+    needs: [validate, android]
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - name: Wait for the original Windows package and smoke tests
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WINDOWS_RUN_ID: ${{ inputs.windows_run_id }}
+        run: |
+          set -euo pipefail
+          deadline=$((SECONDS + 900))
+          while (( SECONDS < deadline )); do
+            state=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$WINDOWS_RUN_ID/jobs?filter=latest" --jq '
+              .jobs[] | select(.name == "package") |
+              if .status == "completed" then .conclusion else .status end
+            ')
+            case "$state" in
+              success)
+                exit 0
+                ;;
+              ""|queued|in_progress|waiting|pending|requested)
+                sleep 15
+                ;;
+              *)
+                echo "The original Windows package job did not succeed: $state." >&2
+                exit 1
+                ;;
+            esac
+          done
+          echo "Timed out waiting for the original Windows package job." >&2
+          exit 1
+      - uses: actions/download-artifact@v4
+        with:
+          name: Layer-Depot-Windows-x64-pinned-orca
+          path: release/windows
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          run-id: ${{ inputs.windows_run_id }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: Layer-Depot-Buddy-Android
+          path: release/android
+      - name: Publish the existing release draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          SOURCE_SHA: ${{ needs.validate.outputs.source_sha }}
+        run: |
+          set -euo pipefail
+          current_sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/$RELEASE_TAG" --jq '.sha')
+          if [[ "$current_sha" != "$SOURCE_SHA" ]]; then
+            echo "The release tag moved after validation." >&2
+            exit 1
+          fi
+
+          version=${RELEASE_TAG#v}
+          portable="release/windows/Layer-Depot-${version}-x64-Portable.exe"
+          zip="release/windows/Layer-Depot-${version}-x64.zip"
+          apk=release/android/Layer-Depot-Buddy-Android.apk
+          if [[ ! -s "$portable" || ! -s "$zip" || ! -s "$apk" ]]; then
+            echo "The expected Windows portable EXE, Windows ZIP, and Android APK are required." >&2
+            exit 1
+          fi
+
+          draft=$(gh release view "$RELEASE_TAG" --json isDraft --jq '.isDraft' --repo "$GITHUB_REPOSITORY")
+          if [[ "$draft" != true ]]; then
+            echo "Release $RELEASE_TAG must be an existing draft." >&2
+            exit 1
+          fi
+          gh release upload "$RELEASE_TAG" "$portable" "$zip" "$apk" --clobber --repo "$GITHUB_REPOSITORY"
+          gh release edit "$RELEASE_TAG" --draft=false --repo "$GITHUB_REPOSITORY"
