@@ -2,6 +2,8 @@
 
 Layer Depot includes the full OrcaSlicer desktop interface, direct USB printing for the Prusa MINI+, and Path Lab in one Windows app. OrcaSlicer, USB Print and Path Lab are tabs in the same window.
 
+The native Windows preview builds the Print and Design controls directly into OrcaSlicer. [Native build and printing guide](native/README.md)
+
 ## Get started
 
 1. Download and run the portable Windows x64 EXE. If you use a ZIP build, extract it and open `Layer Depot.exe`. [Download Layer Depot](https://github.com/heyvian/layer-depot/releases).
@@ -10,6 +12,8 @@ Layer Depot includes the full OrcaSlicer desktop interface, direct USB printing 
 4. Select **Stream job**. Check that the printer is idle and the plate is clear, then select **Start printing**. Keep Layer Depot open and Windows awake until the job finishes. The printer’s display can pause or cancel a serial job.
 
 Layer Depot checks the firmware identity when it connects. Streaming uses numbered and checksummed G-code, waits for printer acknowledgments, and checks for motion completion. If USB becomes unavailable during an emergency, use the printer’s physical controls. A disconnected stream cannot resume from the last acknowledged line.
+
+On Windows 10 and 11, the MINI+ uses the included **USB Serial Device** driver. Its COM port appears in Device Manager under **Ports (COM & LPT)** when Windows has assigned it. The native Stream to Printer dialog checks for a connected MINI+ that has no COM port. [Microsoft USB serial driver](https://learn.microsoft.com/en-us/windows-hardware/drivers/usbcon/usb-driver-installation-based-on-compatible-ids) · [Prusa MINI+ firmware](https://github.com/prusa3d/Prusa-Firmware-Buddy/blob/v8.0.3/include/common/printer_model_data.hpp#L82)
 
 ## Android USB companion
 

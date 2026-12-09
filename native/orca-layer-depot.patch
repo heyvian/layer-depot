@@ -1,0 +1,3178 @@
+diff --git a/localization/i18n/list.txt b/localization/i18n/list.txt
+index a6ad37024ab9a356e06ee6b2bee8bcfdf97238fe..87072c6a51c41aba5d525364f6ec17c79d9ebf9c 100644
+--- a/localization/i18n/list.txt
++++ b/localization/i18n/list.txt
+@@ -150,6 +150,10 @@ src/slic3r/GUI/CameraPopup.cpp
+ src/slic3r/GUI/ConnectPrinter.cpp
+ src/slic3r/GUI/HMSPanel.cpp
+ src/slic3r/GUI/MainFrame.cpp
++src/slic3r/GUI/LayerDepotMiniSerial.cpp
++src/slic3r/GUI/LayerDepotStreamDialog.cpp
++src/slic3r/GUI/LayerDepotBuddyDialog.cpp
++src/slic3r/GUI/LayerDepotUpdater.cpp
+ src/slic3r/GUI/MediaPlayCtrl.cpp
+ src/slic3r/GUI/MediaFilePanel.cpp
+ src/slic3r/GUI/ImageGrid.cpp
+@@ -389,6 +393,7 @@ src/libslic3r/utils.cpp
+ src/slic3r/GUI/CAD/DesignOffer.hpp
+ src/slic3r/GUI/CAD/DesignSketchTool.cpp
+ src/slic3r/GUI/EncodedFilament.cpp
++src/slic3r/GUI/LayerDepotBuddy.cpp
+ src/slic3r/GUI/HttpServer.cpp
+ src/slic3r/GUI/Plater.hpp
+ src/slic3r/GUI/PostProcessor.cpp
+diff --git a/src/slic3r/CMakeLists.txt b/src/slic3r/CMakeLists.txt
+index 9194682bc1d83a976f48ac5a731003e3ce7d97f3..54ea2bc0bcf42bfeb0d7b017ea35ad0630d57523 100644
+--- a/src/slic3r/CMakeLists.txt
++++ b/src/slic3r/CMakeLists.txt
+@@ -164,6 +164,8 @@ set(SLIC3R_GUI_SOURCES
+     GUI/EditGCodeDialog.hpp
+     GUI/EncodedFilament.hpp
+     GUI/EncodedFilament.cpp
++    GUI/LayerDepotBuddy.hpp
++    GUI/LayerDepotBuddy.cpp
+     GUI/ExtraRenderers.cpp
+     GUI/ExtraRenderers.hpp
+     GUI/ExtrusionCalibration.cpp
+@@ -883,6 +885,14 @@ add_subdirectory(GUI/DeviceTab)
+ 
+ if (WIN32)
+     list(APPEND SLIC3R_GUI_SOURCES
++            GUI/LayerDepotMiniSerial.cpp
++            GUI/LayerDepotMiniSerial.hpp
++            GUI/LayerDepotStreamDialog.cpp
++            GUI/LayerDepotStreamDialog.hpp
++            GUI/LayerDepotBuddyDialog.cpp
++            GUI/LayerDepotBuddyDialog.hpp
++            GUI/LayerDepotUpdater.cpp
++            GUI/LayerDepotUpdater.hpp
+             GUI/dark_mode/dark_mode.hpp
+             GUI/dark_mode/IatHook.hpp
+             GUI/dark_mode/UAHMenuBar.hpp
+diff --git a/src/slic3r/GUI/GLCanvas3D.cpp b/src/slic3r/GUI/GLCanvas3D.cpp
+index c285f7b9c3ba475c4781e08ce885645512440deb..e5c9de34fd88ab0848f2b8155ea008a45a69f4ce 100644
+--- a/src/slic3r/GUI/GLCanvas3D.cpp
++++ b/src/slic3r/GUI/GLCanvas3D.cpp
+@@ -2686,6 +2686,8 @@ void GLCanvas3D::_render_frame(bool scene_dirty, bool only_init)
+ 
+     // draw overlays
+     _render_overlays();
++    if (m_design_placeholder_shown)
++        _render_design_placeholder();
+     m_frame_profiler.mark("ui");
+ 
+     const int current_fps = m_render_stats.get_fps_and_reset_if_needed();
+@@ -4694,6 +4696,16 @@ void GLCanvas3D::on_fps_overlay_timer(wxTimerEvent& evt)
+     wxWakeUpIdle();
+ }
+ 
++void GLCanvas3D::show_design_placeholder(bool shown)
++{
++    if (m_design_placeholder_shown == shown)
++        return;
++
++    m_design_placeholder_shown = shown;
++    _set_overlay_as_dirty();
++    wxWakeUpIdle();
++}
++
+ void GLCanvas3D::schedule_extra_frame(int milliseconds)
+ {
+     // Schedule idle event right now
+@@ -8760,6 +8772,23 @@ bool GLCanvas3D::_is_frame_skipping_enabled() const
+     return wxGetApp().app_config != nullptr && wxGetApp().app_config->get_bool(SETTING_OPENGL_SKIP_IDENTICAL_FRAMES);
+ }
+ 
++void GLCanvas3D::_render_design_placeholder() const
++{
++    ImGuiWrapper& imgui = *wxGetApp().imgui();
++    const float scale = get_scale();
++    const ImVec2 size = ImGui::GetIO().DisplaySize;
++    ImGui::SetNextWindowPos(ImVec2(size.x * 0.5f, size.y * 0.5f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
++    ImGui::SetNextWindowBgAlpha(0.94f);
++    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 8.0f * scale);
++    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(24.0f * scale, 16.0f * scale));
++    imgui.begin(std::string("###design_workspace_placeholder"), ImGuiWindowFlags_AlwaysAutoResize |
++        ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoInputs);
++    ImGui::SetWindowFontScale(1.35f);
++    imgui.text(_u8L("In Development"));
++    imgui.end();
++    ImGui::PopStyleVar(2);
++}
++
+ void GLCanvas3D::_render_fps_overlay(int fps) const
+ {
+     const bool show_fps = _is_fps_overlay_enabled() && fps >= 0;
+diff --git a/src/slic3r/GUI/GLCanvas3D.hpp b/src/slic3r/GUI/GLCanvas3D.hpp
+index 247e6a52a8389ca8471f6744076a7af1189a6a66..8a3f429779f27a53078d57e30236dd4981d73853 100644
+--- a/src/slic3r/GUI/GLCanvas3D.hpp
++++ b/src/slic3r/GUI/GLCanvas3D.hpp
+@@ -755,6 +755,7 @@ private:
+     bool m_dirty;
+     // A frame is needed, and only for the overlay.
+     bool m_overlay_dirty{ false };
++    bool m_design_placeholder_shown{ false };
+     bool m_initialized;
+     //BBS: add flag to controll rendering
+     bool m_render_preview{ true };
+@@ -1399,6 +1400,8 @@ public:
+     void request_extra_frame() { m_extra_frame_requested = true; }
+ 
+     void schedule_extra_frame(int milliseconds);
++    void show_design_placeholder(bool shown);
++    bool is_design_placeholder_shown() const { return m_design_placeholder_shown; }
+ 
+     // The scene benchmark draws every frame itself, without picking or the FPS and timings overlays.
+     void set_benchmarking(bool benchmarking) { m_benchmarking = benchmarking; }
+@@ -1531,6 +1534,7 @@ private:
+     bool _is_scene_cacheable() const;
+     bool _is_frame_skipping_enabled() const;
+     void _render_fps_overlay(int fps) const;
++    void _render_design_placeholder() const;
+     void _render_fxaa_pass(unsigned int width, unsigned int height);
+     void _render_ssao_pass(unsigned int width, unsigned int height);
+     // scene_dirty is false only for a frame that its requester knows to be overlay-only.
+diff --git a/src/slic3r/GUI/GUI_App.cpp b/src/slic3r/GUI/GUI_App.cpp
+index 57abe285255de7af4197d1e6cab05eafc6b0ec0d..7cc180f1b5525d36a2031ef5622d484b4b891809 100644
+--- a/src/slic3r/GUI/GUI_App.cpp
++++ b/src/slic3r/GUI/GUI_App.cpp
+@@ -6,6 +6,9 @@
+ #include "libslic3r/Technologies.hpp"
+ #include "libslic3r/Platform.hpp"
+ #include "GUI_App.hpp"
++#ifdef _WIN32
++#include "LayerDepotUpdater.hpp"
++#endif
+ #include "BBLTopbar.hpp"
+ #include "Shortcuts.hpp"
+ #include "DeviceCore/DevConfigUtil.h"
+@@ -2747,7 +2750,12 @@ void GUI_App::init_webview_runtime()
+ void GUI_App::init_app_config()
+ {
+ 	// Profiles for the alpha are stored into the PrusaSlicer-alpha directory to not mix with the current release.
++#ifdef _WIN32
++    SetAppName("Layer Depot Native");
++    SetAppDisplayName("Layer Depot");
++#else
+     SetAppName(SLIC3R_APP_KEY);
++#endif
+ //	SetAppName(SLIC3R_APP_KEY "-alpha");
+ //  SetAppName(SLIC3R_APP_KEY "-beta");
+ //	SetAppDisplayName(SLIC3R_APP_NAME);
+@@ -2987,6 +2995,10 @@ int GUI_App::OnExit()
+         BOOST_LOG_TRIVIAL(error) << "Failed to clean up encrypt bbl network log file";
+     }
+ 
++#ifdef _WIN32
++    if (m_layer_depot_updater)
++        m_layer_depot_updater->finish_exit();
++#endif
+     return wxApp::OnExit();
+ }
+ 
+@@ -6620,6 +6632,14 @@ void maybe_attach_updater_signature(Http& http, const std::string& canonical_que
+ 
+ void GUI_App::check_new_version_sf(bool show_tips, int by_user)
+ {
++#ifdef _WIN32
++    if (is_closing())
++        return;
++    if (!m_layer_depot_updater)
++        m_layer_depot_updater = std::make_unique<LayerDepotUpdater>(*this);
++    m_layer_depot_updater->check(show_tips || by_user != 0);
++    return;
++#endif
+     AppConfig* app_config = wxGetApp().app_config;
+     bool       check_stable_only = app_config->get_bool("check_stable_update_only");
+     auto version_check_url = app_config->version_check_url();
+@@ -6763,6 +6783,25 @@ void GUI_App::check_new_version_sf(bool show_tips, int by_user)
+     http.perform();
+ }
+ 
++#ifdef _WIN32
++bool GUI_App::can_restart_to_layer_depot_update() const
++{
++    return m_layer_depot_updater && m_layer_depot_updater->can_restart();
++}
++
++void GUI_App::restart_to_layer_depot_update()
++{
++    if (m_layer_depot_updater)
++        m_layer_depot_updater->request_restart();
++}
++
++void GUI_App::remember_layer_depot_restart_project()
++{
++    if (m_layer_depot_updater)
++        m_layer_depot_updater->remember_restart_project();
++}
++#endif
++
+ // return true if handled
+ bool GUI_App::process_network_msg(std::string dev_id, std::string msg)
+ {
+diff --git a/src/slic3r/GUI/GUI_App.hpp b/src/slic3r/GUI/GUI_App.hpp
+index a1f1fa38d1f0665571dc6518823890a5bc4c24da..b4c1ce0dd112270bf56f6bb112df71471071e3be 100644
+--- a/src/slic3r/GUI/GUI_App.hpp
++++ b/src/slic3r/GUI/GUI_App.hpp
+@@ -101,6 +101,9 @@ class Plater;
+ class ParamsPanel;
+ class NotificationManager;
+ class Downloader;
++#ifdef _WIN32
++class LayerDepotUpdater;
++#endif
+ struct GUI_InitParams;
+ class ParamsDialog;
+ class HMSQuery;
+@@ -324,6 +327,9 @@ private:
+ 	size_t m_instance_hash_int;
+ 
+     std::unique_ptr<Downloader> m_downloader;
++#ifdef _WIN32
++    std::unique_ptr<LayerDepotUpdater> m_layer_depot_updater;
++#endif
+ 
+     //BBS
+     std::atomic<bool> m_is_closing {false};
+@@ -610,6 +616,11 @@ public:
+     void            check_update(bool show_tips, int by_user);
+     void            check_new_version(bool show_tips = false, int by_user = 0);
+     void            check_new_version_sf(bool show_tips = false, int by_user = 0);
++#ifdef _WIN32
++    bool            can_restart_to_layer_depot_update() const;
++    void            restart_to_layer_depot_update();
++    void            remember_layer_depot_restart_project();
++#endif
+     // Offers to migrate user filament presets made against an older release that lost printers their parent
+     // listed then. At startup it asks on every start that finds such presets, unless the user chose not to be
+     // reminded; while the user presets sync with the cloud, it waits until they have been pulled. by_user also
+diff --git a/src/slic3r/GUI/LayerDepotBuddy.cpp b/src/slic3r/GUI/LayerDepotBuddy.cpp
+new file mode 100644
+index 0000000000000000000000000000000000000000..5611b54e84adc5fd7616f567f08251f29742cf4d
+--- /dev/null
++++ b/src/slic3r/GUI/LayerDepotBuddy.cpp
+@@ -0,0 +1,392 @@
++#include "LayerDepotBuddy.hpp"
++#include "slic3r/Utils/Http.hpp"
++
++#include <algorithm>
++#include <array>
++#include <cctype>
++#include <charconv>
++#include <cstdint>
++#include <fstream>
++#include <initializer_list>
++#include <ios>
++#include <limits>
++#include <memory>
++#include <stdexcept>
++#include <string>
++#include <string_view>
++#include <system_error>
++#include <utility>
++
++#include <curl/curl.h>
++#include <nlohmann/json.hpp>
++#include <openssl/crypto.h>
++#include <openssl/evp.h>
++#include <openssl/ssl.h>
++#include <openssl/x509.h>
++
++// Mark messages for translation in the dialog without requiring wxWidgets in the transport.
++#ifndef L
++#define L(s) s
++#endif
++
++namespace Slic3r::GUI {
++namespace {
++
++using Json = nlohmann::json;
++using Fingerprint = std::array<unsigned char, 32>;
++using Curl = std::unique_ptr<CURL, decltype(&curl_easy_cleanup)>;
++constexpr curl_off_t max_job_bytes = 20 * 1024 * 1024;
++constexpr std::size_t max_response_bytes = 16 * 1024;
++
++bool is_control(unsigned char character)
++{
++    return character < 32 || character == 127;
++}
++
++std::string_view trim(std::string_view value)
++{
++    while (!value.empty() && std::isspace(static_cast<unsigned char>(value.front())))
++        value.remove_prefix(1);
++    while (!value.empty() && std::isspace(static_cast<unsigned char>(value.back())))
++        value.remove_suffix(1);
++    return value;
++}
++
++bool starts_with(std::string_view value, std::string_view prefix)
++{
++    return value.substr(0, prefix.size()) == prefix;
++}
++
++bool base64url_decode(std::string_view input, std::string& decoded)
++{
++    if (input.empty() || input.size() > 1024 || input.size() % 4 == 1 ||
++        input.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_") != std::string_view::npos)
++        return false;
++
++    auto to_url = [](char c) {
++        if (c == '+') return '-';
++        if (c == '/') return '_';
++        return c;
++    };
++    std::string padded(input);
++    std::replace(padded.begin(), padded.end(), '-', '+');
++    std::replace(padded.begin(), padded.end(), '_', '/');
++    const std::size_t padding = (4 - padded.size() % 4) % 4;
++    padded.append(padding, '=');
++    decoded.resize(padded.size() * 3 / 4);
++    const int length = EVP_DecodeBlock(reinterpret_cast<unsigned char*>(decoded.data()),
++      reinterpret_cast<const unsigned char*>(padded.data()), static_cast<int>(padded.size()));
++    if (length < static_cast<int>(padding)) return false;
++    decoded.resize(static_cast<std::size_t>(length) - padding);
++
++    std::string canonical(padded.size() + 1, '\0');
++    EVP_EncodeBlock(reinterpret_cast<unsigned char*>(canonical.data()),
++      reinterpret_cast<const unsigned char*>(decoded.data()), static_cast<int>(decoded.size()));
++    canonical.resize(input.size());
++    std::transform(canonical.begin(), canonical.end(), canonical.begin(), to_url);
++    return canonical == input;
++}
++
++bool is_private_ipv4(std::string_view value)
++{
++    std::array<unsigned int, 4> parts{};
++    for (std::size_t i = 0; i < parts.size(); ++i) {
++        const auto delimiter = value.find('.');
++        if ((delimiter == std::string_view::npos) != (i == parts.size() - 1))
++            return false;
++        const std::string_view component = value.substr(0, delimiter);
++        if (component.empty() || component.size() > 3 || (component.size() > 1 && component.front() == '0'))
++            return false;
++        const auto end = component.data() + component.size();
++        const auto result = std::from_chars(component.data(), end, parts[i]);
++        if (result.ec != std::errc{} || result.ptr != end || parts[i] > 255)
++            return false;
++        if (delimiter != std::string_view::npos)
++            value.remove_prefix(delimiter + 1);
++    }
++    return parts[0] == 10 || (parts[0] == 172 && parts[1] >= 16 && parts[1] <= 31) ||
++        (parts[0] == 192 && parts[1] == 168);
++}
++
++int checked_integer(const Json& value)
++{
++    if (!value.is_number_integer()) return -1;
++    const auto number = value.get<std::int64_t>();
++    return number >= 0 && number <= std::numeric_limits<int>::max() ? static_cast<int>(number) : -1;
++}
++
++struct PinState {
++    Fingerprint expected;
++    bool verified = false;
++    bool rejected = false;
++};
++
++int verify_certificate(X509_STORE_CTX* store, void* user_data)
++{
++    auto& pin = *static_cast<PinState*>(user_data);
++    X509* leaf = X509_STORE_CTX_get0_cert(store);
++    Fingerprint actual{};
++    unsigned int length = 0;
++    pin.verified = leaf && X509_digest(leaf, EVP_sha256(), actual.data(), &length) == 1 &&
++        length == actual.size() && CRYPTO_memcmp(actual.data(), pin.expected.data(), actual.size()) == 0;
++    pin.rejected = !pin.verified;
++    X509_STORE_CTX_set_error(store, pin.verified ? X509_V_OK : X509_V_ERR_APPLICATION_VERIFICATION);
++    return pin.verified ? 1 : 0;
++}
++
++CURLcode use_certificate_pin(CURL*, void* ssl_context, void* user_data)
++{
++    SSL_CTX_set_cert_verify_callback(static_cast<SSL_CTX*>(ssl_context), verify_certificate, user_data);
++    return CURLE_OK;
++}
++
++template<class T> void set_option(CURL* handle, CURLoption option, T value)
++{
++    if (curl_easy_setopt(handle, option, value) != CURLE_OK)
++        throw std::runtime_error(L("Could not configure Buddy’s secure connection."));
++}
++
++struct RequestHeaders {
++    curl_slist* first = nullptr;
++    ~RequestHeaders() { curl_slist_free_all(first); }
++
++    void add(const std::string& line)
++    {
++        curl_slist* added = curl_slist_append(first, line.c_str());
++        if (!added) throw std::runtime_error(L("Could not prepare the Buddy request."));
++        first = added;
++    }
++};
++
++std::size_t receive_response(char* bytes, std::size_t size, std::size_t count, void* target) noexcept
++{
++    auto& response = *static_cast<std::string*>(target);
++    if (size == 0 || count > (max_response_bytes - response.size()) / size) return 0;
++    try {
++        response.append(bytes, size * count);
++        return size * count;
++    } catch (...) {
++        return 0;
++    }
++}
++
++std::size_t read_file(char* bytes, std::size_t size, std::size_t count, void* source) noexcept
++{
++    auto& file = *static_cast<std::ifstream*>(source);
++    if (size == 0 || count > static_cast<std::size_t>(std::numeric_limits<std::streamsize>::max()) / size)
++        return CURL_READFUNC_ABORT;
++    try {
++        file.read(bytes, static_cast<std::streamsize>(size * count));
++        return file.bad() ? CURL_READFUNC_ABORT : static_cast<std::size_t>(file.gcount());
++    } catch (...) {
++        return CURL_READFUNC_ABORT;
++    }
++}
++
++std::string encoded_filename(CURL* handle, std::string_view input)
++{
++    std::string name(trim(input));
++    if (name.empty()) name = "print.gcode";
++    if (name.find_first_of("/\\:") != std::string::npos || std::any_of(name.begin(), name.end(), is_control))
++        throw std::runtime_error(L("Choose a G-code filename without path separators or control characters."));
++    std::string lower(name);
++    std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
++    if (![](std::string_view value) {
++        for (const std::string_view extension : { ".gcode", ".gco", ".gc" }) {
++            if (value.size() > extension.size() && value.substr(value.size() - extension.size()) == extension)
++                return true;
++        }
++        return false;
++    }(lower)) name += ".gcode";
++    if (name.size() > 120)
++        throw std::runtime_error(L("Choose a G-code filename no longer than 120 UTF-8 bytes."));
++    std::unique_ptr<char, decltype(&curl_free)> escaped(
++        curl_easy_escape(handle, name.data(), static_cast<int>(name.size())), curl_free);
++    if (!escaped) throw std::runtime_error(L("Could not encode the G-code filename."));
++    return escaped.get();
++}
++
++void throw_response_error(long status, const Json& json, std::string_view endpoint, const std::string& token)
++{
++    if (status == 401) throw std::runtime_error(L("Buddy rejected this pairing. Generate a new code on the phone."));
++    if (status == 403 && endpoint == "/v1/start")
++        throw std::runtime_error(L("Enable remote print start in Buddy, or start the queued job on the phone."));
++    if (status == 413) throw std::runtime_error(L("Buddy accepts G-code jobs up to 20 MiB."));
++    if (json.contains("error") && json["error"].is_string()) {
++        const auto& message = json["error"].get_ref<const std::string&>();
++        if (!message.empty() && message.size() <= 256 && message.find(token) == std::string::npos &&
++            !std::any_of(message.begin(), message.end(), is_control))
++            throw std::runtime_error(message);
++    }
++    throw std::runtime_error(L("Buddy could not complete this request."));
++}
++
++Json request(const std::string& host, int port, const std::string& token, const Fingerprint& fingerprint,
++    const char* endpoint, long expected_status, std::ifstream* file = nullptr,
++    curl_off_t length = 0, std::string_view filename = {})
++{
++    Http::tls_global_init();
++    const auto* version = curl_version_info(CURLVERSION_NOW);
++    if (!version || !version->ssl_version || !starts_with(version->ssl_version, "OpenSSL/"))
++        throw std::runtime_error(L("This OrcaSlicer build does not support Buddy’s pinned TLS connection."));
++
++    const std::string url = "https://" + host + ":" + std::to_string(port) + endpoint;
++    PinState pin{ fingerprint };
++    std::string response;
++    RequestHeaders headers;
++    Curl handle(curl_easy_init(), curl_easy_cleanup);
++    if (!handle) throw std::runtime_error(L("Could not initialize Buddy’s secure connection."));
++
++    headers.add("Authorization: Bearer " + token);
++    headers.add("Accept: application/json");
++    headers.add("Connection: close");
++    headers.add("Expect:");
++    if (file) {
++        headers.add("Content-Type: application/octet-stream");
++        headers.add("X-Job-Name: " + encoded_filename(handle.get(), filename));
++    }
++
++    set_option(handle.get(), CURLOPT_URL, url.c_str());
++    set_option(handle.get(), CURLOPT_PROXY, "");
++    set_option(handle.get(), CURLOPT_FOLLOWLOCATION, 0L);
++    set_option(handle.get(), CURLOPT_HTTP_VERSION, long(CURL_HTTP_VERSION_1_1));
++    set_option(handle.get(), CURLOPT_IPRESOLVE, long(CURL_IPRESOLVE_V4));
++    set_option(handle.get(), CURLOPT_NOSIGNAL, 1L);
++    set_option(handle.get(), CURLOPT_CONNECTTIMEOUT, 6L);
++    set_option(handle.get(), CURLOPT_TIMEOUT, file ? 120L : 10L);
++    set_option(handle.get(), CURLOPT_FRESH_CONNECT, 1L);
++    set_option(handle.get(), CURLOPT_FORBID_REUSE, 1L);
++    set_option(handle.get(), CURLOPT_SSLVERSION, long(CURL_SSLVERSION_TLSv1_2));
++    set_option(handle.get(), CURLOPT_SSL_SESSIONID_CACHE, 0L);
++    set_option(handle.get(), CURLOPT_SSL_VERIFYPEER, 1L);
++    // Buddy uses a self-issued certificate. The exact DER pin is its identity, independent of its changing LAN IP.
++    set_option(handle.get(), CURLOPT_SSL_VERIFYHOST, 0L);
++    set_option(handle.get(), CURLOPT_SSL_CTX_FUNCTION, use_certificate_pin);
++    set_option(handle.get(), CURLOPT_SSL_CTX_DATA, &pin);
++    set_option(handle.get(), CURLOPT_HTTPHEADER, headers.first);
++    set_option(handle.get(), CURLOPT_WRITEFUNCTION, receive_response);
++    set_option(handle.get(), CURLOPT_WRITEDATA, &response);
++    if (std::string_view(endpoint) != "/v1/status") {
++        set_option(handle.get(), CURLOPT_POST, 1L);
++        set_option(handle.get(), CURLOPT_POSTFIELDSIZE_LARGE, length);
++        if (file) {
++            set_option(handle.get(), CURLOPT_READFUNCTION, read_file);
++            set_option(handle.get(), CURLOPT_READDATA, file);
++        } else {
++            set_option(handle.get(), CURLOPT_POSTFIELDS, "");
++        }
++    }
++
++    const CURLcode result = curl_easy_perform(handle.get());
++    if (pin.rejected)
++        throw std::runtime_error(L("Buddy’s certificate does not match this pairing code. Generate a new code on the phone."));
++    if (result == CURLE_OPERATION_TIMEDOUT)
++        throw std::runtime_error(L("Buddy did not respond before the request timed out."));
++    if (result != CURLE_OK || !pin.verified)
++        throw std::runtime_error(L("The secure connection to Buddy failed. Check Wi-Fi and the pairing code."));
++
++    long status = 0;
++    char* response_type = nullptr;
++    if (curl_easy_getinfo(handle.get(), CURLINFO_RESPONSE_CODE, &status) != CURLE_OK ||
++        curl_easy_getinfo(handle.get(), CURLINFO_CONTENT_TYPE, &response_type) != CURLE_OK || !response_type ||
++        trim(std::string_view(response_type).substr(0, std::string_view(response_type).find(';'))) != "application/json")
++        throw std::runtime_error(L("Buddy returned a response in an unexpected format."));
++    Json json = Json::parse(response, nullptr, false);
++    if (!json.is_object()) throw std::runtime_error(L("Buddy returned invalid response data."));
++    if (status != expected_status) throw_response_error(status, json, endpoint, token);
++    return json;
++}
++
++void require_acceptance(const Json& json)
++{
++    if (!json.contains("accepted") || !json["accepted"].is_boolean() || !json["accepted"].get<bool>())
++        throw std::runtime_error(L("Buddy did not confirm the request."));
++}
++
++} // namespace
++
++LayerDepotBuddyClient::LayerDepotBuddyClient(std::string host, int port, std::string token, Fingerprint fingerprint)
++    : m_host(std::move(host)), m_port(port), m_token(std::move(token)), m_fingerprint(fingerprint)
++{
++}
++
++LayerDepotBuddyClient LayerDepotBuddyClient::from_pairing_code(const std::string& pairing_code)
++{
++    const std::string_view code = trim(pairing_code);
++    constexpr std::string_view prefix = "LDB1.";
++    if (code.size() > 1024 || !starts_with(code, prefix))
++        throw std::runtime_error(L("Paste the complete Buddy pairing code beginning with LDB1."));
++    std::string decoded;
++    if (!base64url_decode(code.substr(prefix.size()), decoded))
++        throw std::runtime_error(L("The Buddy pairing code is damaged. Generate a new code on the phone."));
++    const Json data = Json::parse(decoded, nullptr, false);
++    if (!data.is_object() || !data.contains("host") || !data["host"].is_string() ||
++        !data.contains("port") || !data.contains("token") || !data["token"].is_string() ||
++        !data.contains("fingerprint") || !data["fingerprint"].is_string())
++        throw std::runtime_error(L("The Buddy pairing code is damaged. Generate a new code on the phone."));
++
++    const auto& host = data["host"].get_ref<const std::string&>();
++    const int port = checked_integer(data["port"]);
++    const auto& token = data["token"].get_ref<const std::string&>();
++    const auto& hex = data["fingerprint"].get_ref<const std::string&>();
++    if (!is_private_ipv4(host))
++        throw std::runtime_error(L("Buddy pairing requires a private IPv4 Wi-Fi address."));
++    if (port < 1024 || port > 65535 || token.size() != 43 || !base64url_decode(token, decoded) || decoded.size() != 32 ||
++        hex.size() != 64 || hex.find_first_not_of("0123456789abcdef") != std::string::npos)
++        throw std::runtime_error(L("The Buddy pairing code is damaged. Generate a new code on the phone."));
++    Fingerprint fingerprint{};
++    for (std::size_t i = 0; i < fingerprint.size(); ++i) {
++        unsigned int byte = 0;
++        std::from_chars(hex.data() + i * 2, hex.data() + i * 2 + 2, byte, 16);
++        fingerprint[i] = static_cast<unsigned char>(byte);
++    }
++    return LayerDepotBuddyClient(host, port, token, fingerprint);
++}
++
++LayerDepotBuddyStatus LayerDepotBuddyClient::status() const
++{
++    const Json json = request(m_host, m_port, m_token, m_fingerprint, "/v1/status", 200);
++    for (const char* key : { "protocol", "usbConnected", "phase", "jobName", "sent", "total", "message", "remoteStartAllowed" }) {
++        if (!json.contains(key)) throw std::runtime_error(L("Buddy returned an incompatible printer status."));
++    }
++    constexpr std::array<std::string_view, 9> phases{
++        "disconnected", "connecting", "idle", "queued", "printing", "paused", "stopping", "completed", "failed"
++    };
++    const auto phase = json["phase"].is_string() ? json["phase"].get<std::string>() : "";
++    const auto sent = checked_integer(json["sent"]);
++    const auto total = checked_integer(json["total"]);
++    if (checked_integer(json["protocol"]) != 1 || !json["usbConnected"].is_boolean() ||
++        !json["remoteStartAllowed"].is_boolean() || sent < 0 || total < sent ||
++        std::find(phases.begin(), phases.end(), phase) == phases.end() ||
++        (!json["jobName"].is_null() && !json["jobName"].is_string()) ||
++        (!json["message"].is_null() && !json["message"].is_string()))
++        throw std::runtime_error(L("Buddy returned an incompatible printer status."));
++    return { json["usbConnected"].get<bool>(), json["remoteStartAllowed"].get<bool>(), phase,
++        json["jobName"].is_string() ? json["jobName"].get<std::string>() : "",
++        sent, total, json["message"].is_string() ? json["message"].get<std::string>() : "" };
++}
++
++void LayerDepotBuddyClient::upload_file(const std::filesystem::path& gcode_path, const std::string& filename) const
++{
++    std::ifstream source(gcode_path, std::ios::binary | std::ios::ate);
++    if (!source) throw std::runtime_error(L("Could not open the G-code file for Buddy."));
++    const auto length = static_cast<std::streamoff>(source.tellg());
++    if (length < 1 || length > max_job_bytes)
++        throw std::runtime_error(L("Buddy accepts plain-text G-code jobs between 1 byte and 20 MiB."));
++    source.seekg(0);
++    if (!source) throw std::runtime_error(L("Could not read the G-code file for Buddy."));
++    require_acceptance(request(m_host, m_port, m_token, m_fingerprint, "/v1/jobs", 201,
++        &source, static_cast<curl_off_t>(length), filename));
++}
++
++void LayerDepotBuddyClient::start() const
++{
++    require_acceptance(request(m_host, m_port, m_token, m_fingerprint, "/v1/start", 200));
++}
++
++void LayerDepotBuddyClient::stop() const
++{
++    require_acceptance(request(m_host, m_port, m_token, m_fingerprint, "/v1/stop", 200));
++}
++
++} // namespace Slic3r::GUI
+diff --git a/src/slic3r/GUI/LayerDepotBuddy.hpp b/src/slic3r/GUI/LayerDepotBuddy.hpp
+new file mode 100644
+index 0000000000000000000000000000000000000000..f0c4afe7e15f454d25f43c701712679f378050ff
+--- /dev/null
++++ b/src/slic3r/GUI/LayerDepotBuddy.hpp
+@@ -0,0 +1,37 @@
++#pragma once
++
++#include <array>
++#include <filesystem>
++#include <string>
++
++namespace Slic3r::GUI {
++
++struct LayerDepotBuddyStatus {
++    bool usb_connected;
++    bool remote_start_allowed;
++    std::string phase;
++    std::string job_name;
++    int sent;
++    int total;
++    std::string message;
++};
++
++class LayerDepotBuddyClient {
++public:
++    static LayerDepotBuddyClient from_pairing_code(const std::string& pairing_code);
++
++    LayerDepotBuddyStatus status() const;
++    void upload_file(const std::filesystem::path& gcode_path, const std::string& filename) const;
++    void start() const;
++    void stop() const;
++
++private:
++    LayerDepotBuddyClient(std::string host, int port, std::string token, std::array<unsigned char, 32> fingerprint);
++
++    std::string m_host;
++    int m_port;
++    std::string m_token;
++    std::array<unsigned char, 32> m_fingerprint;
++};
++
++} // namespace Slic3r::GUI
+diff --git a/src/slic3r/GUI/LayerDepotBuddyDialog.cpp b/src/slic3r/GUI/LayerDepotBuddyDialog.cpp
+new file mode 100644
+index 0000000000000000000000000000000000000000..0f945bbc8e97ba2d12479463ee9bdedfbf0d3780
+--- /dev/null
++++ b/src/slic3r/GUI/LayerDepotBuddyDialog.cpp
+@@ -0,0 +1,292 @@
++#include "LayerDepotBuddyDialog.hpp"
++
++#include "I18N.hpp"
++#include "LayerDepotBuddy.hpp"
++
++#include <algorithm>
++#include <chrono>
++#include <exception>
++#include <future>
++#include <memory>
++#include <optional>
++#include <string>
++#include <thread>
++#include <utility>
++#include <wx/button.h>
++#include <wx/dialog.h>
++#include <wx/event.h>
++#include <wx/filename.h>
++#include <wx/gauge.h>
++#include <wx/sizer.h>
++#include <wx/stattext.h>
++#include <wx/strconv.h>
++#include <wx/string.h>
++#include <wx/textctrl.h>
++#include <wx/timer.h>
++
++namespace Slic3r::GUI {
++namespace {
++
++using Clock = std::chrono::steady_clock;
++using Client = LayerDepotBuddyClient;
++
++enum class Action { None, Pair, Refresh, Upload, Start, Stop };
++
++struct TaskResult {
++    std::shared_ptr<Client> client;
++    std::optional<LayerDepotBuddyStatus> status;
++};
++
++class BuddyDialog final : public wxDialog
++{
++public:
++    BuddyDialog(wxWindow *parent, std::filesystem::path gcode_path, const wxString &job_name)
++        : wxDialog(parent, wxID_ANY, _L("Stream through Android Buddy"), wxDefaultPosition, wxDefaultSize,
++                   wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER),
++          m_path(std::move(gcode_path)), m_name(wxFileName(job_name).GetFullName()), m_timer(this)
++    {
++        auto *layout = new wxBoxSizer(wxVERTICAL);
++        const int margin = FromDIP(16);
++        const int gap = FromDIP(8);
++        auto *name = new wxStaticText(this, wxID_ANY, m_name, wxDefaultPosition, wxDefaultSize, wxST_ELLIPSIZE_END);
++        name->SetMinSize(wxSize(FromDIP(480), -1));
++        layout->Add(name, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, margin);
++
++        auto *pair_row = new wxBoxSizer(wxHORIZONTAL);
++        m_code = new wxTextCtrl(this, wxID_ANY, wxEmptyString, wxDefaultPosition, wxDefaultSize, wxTE_PASSWORD);
++        m_code->SetHint(_L("Paste the pairing code shown in Android Buddy"));
++        m_code->SetMaxLength(1024);
++        m_code->SetName(_L("Buddy pairing code"));
++        m_pair = new wxButton(this, wxID_ANY, _L("Pair phone"));
++        pair_row->Add(m_code, 1, wxALIGN_CENTER_VERTICAL | wxRIGHT, gap);
++        pair_row->Add(m_pair, 0, wxALIGN_CENTER_VERTICAL);
++        layout->Add(pair_row, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, margin);
++
++        m_status_label = new wxStaticText(this, wxID_ANY, _L("Use the same Wi-Fi network as the phone."));
++        layout->Add(m_status_label, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, margin);
++        m_progress = new wxGauge(this, wxID_ANY, 100);
++        layout->Add(m_progress, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, margin);
++        m_details = new wxTextCtrl(this, wxID_ANY, wxEmptyString, wxDefaultPosition, wxSize(-1, FromDIP(58)),
++                                   wxTE_READONLY | wxTE_MULTILINE | wxTE_WORDWRAP);
++        layout->Add(m_details, 1, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, margin);
++
++        auto *commands = new wxBoxSizer(wxHORIZONTAL);
++        m_stop = new wxButton(this, wxID_ANY, _L("Stop print"));
++        m_close = new wxButton(this, wxID_CANCEL, _L("Close"));
++        m_send = new wxButton(this, wxID_ANY, _L("Send job"));
++        m_start = new wxButton(this, wxID_ANY, _L("Start print"));
++        commands->Add(m_stop, 0);
++        commands->AddStretchSpacer();
++        commands->Add(m_close, 0, wxRIGHT, gap);
++        commands->Add(m_send, 0, wxRIGHT, gap);
++        commands->Add(m_start, 0);
++        layout->Add(commands, 0, wxEXPAND | wxALL, margin);
++
++        m_code->Bind(wxEVT_TEXT, [this](wxCommandEvent &) { update_controls(); });
++        m_pair->Bind(wxEVT_BUTTON, [this](wxCommandEvent &) { pair(); });
++        m_send->Bind(wxEVT_BUTTON, [this](wxCommandEvent &) { command(Action::Upload); });
++        m_start->Bind(wxEVT_BUTTON, [this](wxCommandEvent &) { command(Action::Start); });
++        m_stop->Bind(wxEVT_BUTTON, [this](wxCommandEvent &) { command(Action::Stop); });
++        m_close->Bind(wxEVT_BUTTON, [this](wxCommandEvent &) { request_close(); });
++        Bind(wxEVT_CLOSE_WINDOW, [this](wxCloseEvent &event) {
++            if (event.CanVeto()) {
++                event.Veto();
++                request_close();
++            } else {
++                event.Skip();
++            }
++        });
++        Bind(wxEVT_TIMER, [this](wxTimerEvent &) { poll(); }, m_timer.GetId());
++        SetSizerAndFit(layout);
++        CenterOnParent();
++        update_controls();
++        m_code->SetFocus();
++        m_timer.Start(150);
++    }
++
++private:
++    void set_status(const wxString &text)
++    {
++        m_status_label->SetLabel(text);
++        m_status_label->Wrap(FromDIP(480));
++        GetSizer()->SetSizeHints(this);
++        Layout();
++    }
++
++    bool busy() const { return m_action != Action::None && m_action != Action::Refresh; }
++
++    void update_controls()
++    {
++        const bool waiting = busy();
++        const auto &status = m_status;
++        m_pair->Enable(!waiting && !m_client && !m_code->GetValue().IsEmpty());
++        m_code->Enable(!waiting && !m_client);
++        m_send->Enable(!waiting && status && status->job_name.empty());
++        m_start->Enable(!waiting && status && status->phase == "queued" && status->usb_connected && status->remote_start_allowed);
++        m_stop->Enable(!waiting && status && (status->phase == "printing" || status->phase == "paused"));
++        m_close->Enable(m_action != Action::Upload);
++    }
++
++    template<class Work>
++    void run(Action action, Work work)
++    {
++        if (m_pending.valid())
++            return;
++        try {
++            // The task owns its inputs and never posts GUI events. Closing the
++            // dialog remains responsive while a status request waits for Wi-Fi.
++            std::packaged_task<TaskResult()> task(std::move(work));
++            auto result = task.get_future();
++            std::thread(std::move(task)).detach();
++            m_pending = std::move(result);
++            m_action = action;
++            update_controls();
++        } catch (const std::exception &error) {
++            set_status(_L("Could not start the Buddy request."));
++            m_details->ChangeValue(_L(error.what()));
++        }
++    }
++
++    void pair()
++    {
++        if (m_client || m_pending.valid())
++            return;
++        const std::string code = m_code->GetValue().ToStdString(wxConvUTF8);
++        set_status(_L("Connecting to Buddy and verifying the phone…"));
++        m_details->ChangeValue(wxEmptyString);
++        run(Action::Pair, [code] {
++            auto client = std::make_shared<Client>(Client::from_pairing_code(code));
++            return TaskResult{ client, client->status() };
++        });
++    }
++
++    void command(Action action)
++    {
++        if (!m_client || (m_pending.valid() && m_action != Action::Refresh))
++            return;
++        if (m_action == Action::Refresh) {
++            m_pending = {};
++            m_action = Action::None;
++        }
++        if (action == Action::Upload)
++            set_status(_L("Sending the sliced job to Buddy…"));
++        else if (action == Action::Start)
++            set_status(_L("Asking Buddy to start the queued job…"));
++        else
++            set_status(_L("Asking Buddy to stop the print…"));
++        m_details->ChangeValue(wxEmptyString);
++        const auto client = m_client;
++        const auto file = m_path;
++        const std::string name = m_name.ToStdString(wxConvUTF8);
++        run(action, [client, action, file, name] {
++            if (action == Action::Upload)
++                client->upload_file(file, name);
++            else if (action == Action::Start)
++                client->start();
++            else
++                client->stop();
++            return TaskResult{};
++        });
++    }
++
++    void request_close()
++    {
++        if (m_action != Action::Upload)
++            EndModal(wxID_CANCEL);
++    }
++
++    void show_phone_status(const LayerDepotBuddyStatus &status)
++    {
++        m_progress->SetValue(status.total > 0 ? static_cast<int>(100.0 * std::min(status.sent, status.total) / status.total) : 0);
++        if (status.phase == "queued") {
++            set_status(status.usb_connected && status.remote_start_allowed
++                ? _L("Job queued on Buddy. Start it here or on the phone.")
++                : _L("Job queued on Buddy. Start it on the phone."));
++        } else if (status.phase == "printing") {
++            set_status(wxString::Format(_L("Buddy is printing. Commands acknowledged %d / %d."), status.sent, status.total));
++        } else if (status.phase == "paused") {
++            set_status(_L("The print is paused. Use the printer controls to resume."));
++        } else if (status.phase == "stopping") {
++            set_status(_L("Buddy is stopping the print…"));
++        } else if (status.phase == "completed") {
++            set_status(_L("Buddy reports the print is complete."));
++        } else if (status.phase == "failed") {
++            set_status(_L("Buddy reported a printer error."));
++        } else if (status.usb_connected) {
++            set_status(_L("Buddy is paired and the MINI+ is connected. Send the sliced job when ready."));
++        } else {
++            set_status(_L("Buddy is paired. Connect the MINI+ to the phone over USB."));
++        }
++        wxString detail = wxString::FromUTF8(status.message);
++        if (!status.job_name.empty())
++            detail = wxString::Format(_L("Phone job %s\n%s"), wxString::FromUTF8(status.job_name), detail);
++        m_details->ChangeValue(detail);
++    }
++
++    void poll()
++    {
++        if (m_pending.valid()) {
++            if (m_pending.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
++                if (m_action == Action::Upload)
++                    m_progress->Pulse();
++                return;
++            }
++            const Action finished = std::exchange(m_action, Action::None);
++            m_next_refresh = Clock::now() + std::chrono::seconds(2);
++            try {
++                auto result = m_pending.get();
++                if (result.client) {
++                    m_client = std::move(result.client);
++                    m_code->ChangeValue(wxEmptyString);
++                    m_pair->SetLabel(_L("Phone paired"));
++                }
++                m_status = std::move(result.status);
++                if (m_status) {
++                    show_phone_status(*m_status);
++                } else {
++                    m_next_refresh = Clock::now();
++                    set_status(finished == Action::Upload ? _L("Job sent to Buddy.")
++                               : finished == Action::Start ? _L("Buddy accepted the start request.")
++                                                          : _L("Buddy accepted the stop request."));
++                }
++            } catch (const std::exception &error) {
++                m_status.reset();
++                set_status(_L("Buddy could not complete the request."));
++                m_details->ChangeValue(_L(error.what()));
++            }
++            update_controls();
++        }
++        if (m_client && Clock::now() >= m_next_refresh) {
++            const auto client = m_client;
++            run(Action::Refresh, [client] { return TaskResult{ nullptr, client->status() }; });
++        }
++    }
++
++    const std::filesystem::path m_path;
++    const wxString m_name;
++    wxTimer m_timer;
++    std::shared_ptr<Client> m_client;
++    std::optional<LayerDepotBuddyStatus> m_status;
++    std::future<TaskResult> m_pending;
++    Action m_action = Action::None;
++    Clock::time_point m_next_refresh{};
++    wxTextCtrl *m_code;
++    wxTextCtrl *m_details;
++    wxStaticText *m_status_label;
++    wxGauge *m_progress;
++    wxButton *m_pair;
++    wxButton *m_close;
++    wxButton *m_send;
++    wxButton *m_start;
++    wxButton *m_stop;
++};
++
++} // namespace
++
++void show_layer_depot_buddy_dialog(wxWindow *parent, const std::filesystem::path &gcode_path, const wxString &job_name)
++{
++    BuddyDialog dialog(parent, gcode_path, job_name);
++    dialog.ShowModal();
++}
++
++} // namespace Slic3r::GUI
+diff --git a/src/slic3r/GUI/LayerDepotBuddyDialog.hpp b/src/slic3r/GUI/LayerDepotBuddyDialog.hpp
+new file mode 100644
+index 0000000000000000000000000000000000000000..7ee4fcf4dff8dce8f4f4c3f5cfea53d94c861314
+--- /dev/null
++++ b/src/slic3r/GUI/LayerDepotBuddyDialog.hpp
+@@ -0,0 +1,12 @@
++#pragma once
++
++#include <filesystem>
++
++class wxString;
++class wxWindow;
++
++namespace Slic3r::GUI {
++
++void show_layer_depot_buddy_dialog(wxWindow *parent, const std::filesystem::path &gcode_path, const wxString &job_name);
++
++} // namespace Slic3r::GUI
+diff --git a/src/slic3r/GUI/LayerDepotMiniSerial.cpp b/src/slic3r/GUI/LayerDepotMiniSerial.cpp
+new file mode 100644
+index 0000000000000000000000000000000000000000..b3e130650e4a1e5391c53208f08cf3237a02a33f
+--- /dev/null
++++ b/src/slic3r/GUI/LayerDepotMiniSerial.cpp
+@@ -0,0 +1,687 @@
++#include "LayerDepotMiniSerial.hpp"
++
++#ifdef SLIC3R_CURRENTLY_COMPILING_GUI_MODULE
++#include "I18N.hpp"
++#else
++#define _u8L(s) std::string(s)
++#define L(s) s
++#endif
++
++#include <algorithm>
++#include <array>
++#include <atomic>
++#include <charconv>
++#include <fstream>
++#include <mutex>
++#include <optional>
++#include <regex>
++#include <shared_mutex>
++#include <stdexcept>
++#include <system_error>
++#include <utility>
++
++#ifdef _WIN32
++#include "../Utils/Serial.hpp"
++#ifndef NOMINMAX
++#define NOMINMAX
++#endif
++#include <windows.h>
++#include <setupapi.h>
++#ifdef min
++#undef min
++#endif
++#ifdef max
++#undef max
++#endif
++#endif
++
++namespace Slic3r::GUI::LayerDepotMini {
++
++namespace {
++
++using Clock = std::chrono::steady_clock;
++using namespace std::chrono_literals;
++
++constexpr std::size_t frame_limit = 95;
++constexpr unsigned max_resends = 3;
++constexpr auto read_poll = 250ms;
++constexpr auto handshake_timeout = 8s;
++constexpr auto command_timeout = 30s;
++constexpr auto motion_timeout = 180s;
++
++bool digit(char value) { return value >= '0' && value <= '9'; }
++bool blank(char value) { return value == ' ' || value == '\t'; }
++
++std::string_view trim(std::string_view text)
++{
++    while (!text.empty() && blank(text.front())) text.remove_prefix(1);
++    while (!text.empty() && blank(text.back())) text.remove_suffix(1);
++    return text;
++}
++
++bool starts_with(std::string_view text, std::string_view prefix) { return text.substr(0, prefix.size()) == prefix; }
++
++std::optional<std::size_t> parse_number(std::string_view text)
++{
++    if (text.empty()) return {};
++    std::size_t number = 0;
++    const auto result = std::from_chars(text.data(), text.data() + text.size(), number);
++    if (result.ec != std::errc{} || result.ptr != text.data() + text.size()) return {};
++    return number;
++}
++
++std::string formatted(std::string message, std::string_view detail)
++{
++    if (const auto position = message.find("%1%"); position != std::string::npos)
++        message.replace(position, 3, detail);
++    return message;
++}
++
++unsigned checksum(std::string_view bytes)
++{
++    unsigned result = 0;
++    for (const unsigned char byte : bytes) result ^= byte;
++    return result;
++}
++
++struct Frame {
++    std::string command;
++    std::string wire;
++    std::size_t number;
++};
++
++Frame make_frame(std::string command, std::size_t number, std::size_t source_line)
++{
++    std::string wire = "N" + std::to_string(number) + " " + command;
++    wire += "*" + std::to_string(checksum(wire));
++    if (wire.size() > frame_limit)
++        throw std::runtime_error(formatted(_u8L("G-code line %1% exceeds the MINI's 95-byte serial frame limit."), std::to_string(source_line)));
++    return {std::move(command), std::move(wire), number};
++}
++
++class GcodeReader {
++public:
++    explicit GcodeReader(std::istream &input) : m_input(input) {}
++
++    std::optional<Frame> next()
++    {
++        for (;;) {
++            if (m_offset == std::string::npos) {
++                if (!std::getline(m_input, m_raw)) {
++                    if (m_input.bad() || !m_input.eof()) throw std::runtime_error(_u8L("Could not read the G-code file."));
++                    return {};
++                }
++                m_offset = 0;
++            }
++            const auto end = m_raw.find('\r', m_offset);
++            auto raw = std::string_view(m_raw).substr(m_offset, end == std::string::npos ? end : end - m_offset);
++            m_offset = end == std::string::npos || end + 1 == m_raw.size() ? std::string::npos : end + 1;
++            ++m_line;
++            if (m_line == 1 && starts_with(raw, "\xef\xbb\xbf")) raw.remove_prefix(3);
++            auto command = clean_command(trim(raw.substr(0, raw.find(';'))));
++            if (!command.empty()) return make_frame(std::move(command), ++m_number, m_line);
++        }
++    }
++
++private:
++    std::runtime_error bad_line(std::string message) const { return std::runtime_error(formatted(std::move(message), std::to_string(m_line))); }
++
++    std::string clean_command(std::string_view raw) const
++    {
++        const auto invalid_command = [this] { return bad_line(_u8L("G-code line %1% is not a supported plain-text command.")); };
++        if (starts_with(raw, "N")) {
++            auto body = raw.substr(1);
++            if (!body.empty() && (body.front() == '-' || body.front() == '+')) body.remove_prefix(1);
++            const auto command_at = body.find_first_not_of("0123456789");
++            const auto star_at = raw.rfind('*');
++            if (command_at == std::string_view::npos || command_at == 0 || star_at == std::string_view::npos)
++                throw invalid_command();
++            if (parse_number(raw.substr(star_at + 1)) != checksum(raw.substr(0, star_at)))
++                throw bad_line(_u8L("G-code line %1% has an invalid checksum."));
++            const auto prefix = raw.size() - body.size() + command_at;
++            if (prefix >= star_at) throw invalid_command();
++            raw = trim(raw.substr(prefix, star_at - prefix));
++        }
++
++        std::string command;
++        command.reserve(std::min(raw.size(), frame_limit));
++        bool quoted = false;
++        unsigned comment_depth = 0;
++        for (const unsigned char value : raw) {
++            if (!quoted && value == '(') ++comment_depth;
++            else if (!quoted && value == ')' && comment_depth != 0) --comment_depth;
++            else if (comment_depth == 0) {
++                if (value == '"') quoted = !quoted;
++                if (value == '*' || value == '\\' || (value < ' ' && value != '\t') || value == 0x7f)
++                    throw invalid_command();
++                command += static_cast<char>(value);
++                if (command.size() > frame_limit)
++                    throw bad_line(_u8L("G-code line %1% exceeds the MINI's 95-byte serial frame limit."));
++            }
++        }
++        if (quoted || comment_depth != 0) throw invalid_command();
++        const auto text = trim(command);
++        if (text.empty()) return {};
++        const auto arguments = trim(text.substr(1));
++        if ((text.front() != 'G' && text.front() != 'M' && text.front() != 'T') || arguments.empty() || !digit(arguments.front()))
++            throw invalid_command();
++        const auto opcode = arguments.substr(0, arguments.find_first_not_of("0123456789"));
++        if (text.find("M110") != std::string_view::npos || (text.front() == 'M' && parse_number(opcode) == 110))
++            throw bad_line(_u8L("G-code line %1% contains an M110 line-number reset."));
++        return std::string(text);
++    }
++
++    std::istream &m_input;
++    std::string m_raw;
++    std::size_t m_offset = std::string::npos;
++    std::size_t m_line = 0;
++    std::size_t m_number = 0;
++};
++
++std::ifstream open_gcode(const std::filesystem::path &path)
++{
++    std::ifstream input(path, std::ios::binary);
++    if (!input) throw std::runtime_error(_u8L("Could not open the G-code file."));
++    return input;
++}
++
++std::size_t count_gcode(std::istream &input, const std::atomic<bool> *closed = nullptr)
++{
++    GcodeReader reader(input);
++    std::size_t count = 0;
++    while (const auto frame = reader.next()) {
++        if (closed && closed->load()) throw std::runtime_error(_u8L("The USB connection was closed."));
++        count = frame->number;
++    }
++    if (count == 0) throw std::runtime_error(_u8L("The file has no G-code commands to send."));
++    return count;
++}
++
++struct Response {
++    std::string identity;
++    std::optional<std::size_t> resend;
++};
++
++const std::regex mini_id(R"(\bMACHINE_TYPE:(?:Prusa[\s-]+)?MINI(?:\+|[\s-]PLUS)?(?:\s|$))", std::regex::icase);
++const std::regex firmware_id(R"(\bFIRMWARE_NAME:)", std::regex::icase);
++const std::regex acknowledgement(R"(^ok(?:\s|$))", std::regex::icase);
++const std::regex advanced_ack(R"(^ok\s+N\s*(\d+)\b)", std::regex::icase);
++const std::regex keepalive(R"(^(?:echo:\s*)?(?:busy:|wait$))", std::regex::icase);
++const std::regex resend_request(R"(^(?:resend:\s*|rs\s+)N?\s*(\d+)\b)", std::regex::icase);
++const std::regex line_error(R"(^error:.*(?:line number is not last line number|checksum mismatch|no checksum).*last line:)", std::regex::icase);
++const std::regex print_error(R"(^(?:error:|echo:\s*(?:unknown command|line too long)))", std::regex::icase);
++const std::regex host_action(R"(^(?:echo:\s*)?//\s*action:(pause|paused|resume|resumed|cancel)\b)", std::regex::icase);
++const std::regex long_command(R"(^(?:G *(?:4|28|29)|M *(?:0|1|109|190|303|400|600|601))(?=\D|$))", std::regex::icase);
++
++} // namespace
++
++class Session::Impl {
++public:
++    Impl(std::unique_ptr<Transport> transport, Callbacks callbacks)
++        : m_transport(std::move(transport)), m_callbacks(std::move(callbacks))
++    {
++        if (!m_transport) throw std::invalid_argument(_u8L("No USB serial port was opened."));
++    }
++
++    ~Impl() { close(); }
++
++    std::string identify()
++    {
++        auto operation = begin_operation();
++        try {
++            auto result = exchange("M115", {}, handshake_timeout, true, false);
++            if (!std::regex_search(result.identity, mini_id))
++                throw std::runtime_error(_u8L("This USB device did not identify as a Prusa MINI or MINI+."));
++            m_identity = std::move(result.identity);
++            return m_identity;
++        } catch (...) {
++            close();
++            throw;
++        }
++    }
++
++    void print(const std::filesystem::path &path)
++    {
++        auto operation = begin_operation();
++        check_open();
++        if (m_identity.empty()) throw std::runtime_error(_u8L("Identify a Prusa MINI over USB before printing."));
++        auto input = open_gcode(path);
++        const auto total = count_gcode(input, &m_closed);
++        input.clear();
++        if (!input.seekg(0)) throw std::runtime_error(_u8L("Could not reopen the G-code file."));
++
++        m_printing = true;
++        try {
++            const auto reset = make_frame("M110 N0", 0, 0);
++            exchange(reset.wire, reset.number, command_timeout, false, false);
++            progress(0, total);
++            GcodeReader reader(input);
++            while (const auto frame = reader.next()) {
++                send_numbered(*frame);
++                progress(frame->number, total);
++            }
++            send_numbered(make_frame("M400", total + 1, 0));
++            check_open();
++        } catch (...) {
++            close();
++            m_printing = false;
++            set_paused(false);
++            throw;
++        }
++        m_printing = false;
++        set_paused(false);
++    }
++
++    void emergency_stop()
++    {
++        std::lock_guard lock(m_writer);
++        if (m_closed) throw std::runtime_error(_u8L("USB is disconnected. Stop the print at the printer."));
++        m_stopping = true;
++        try {
++            // Complete any partial previous line before the bare emergency command.
++            m_transport->write("\nM112\n");
++            log(false, "M112");
++        } catch (...) {
++            close_locked();
++            throw;
++        }
++        close_locked();
++    }
++
++    void close() noexcept
++    {
++        std::lock_guard lock(m_writer);
++        close_locked();
++    }
++
++private:
++    void close_locked() noexcept
++    {
++        if (!m_closed.exchange(true)) m_transport->close();
++    }
++
++    std::unique_lock<std::mutex> begin_operation()
++    {
++        std::unique_lock lock(m_operation, std::try_to_lock);
++        if (!lock.owns_lock()) throw std::runtime_error(_u8L("The USB connection is busy."));
++        return lock;
++    }
++
++    void check_open() const
++    {
++        if (m_stopping) throw std::runtime_error(_u8L("Emergency stop requested."));
++        if (m_closed) throw std::runtime_error(_u8L("The USB connection was closed."));
++    }
++
++    void progress(std::size_t acknowledged, std::size_t total) const
++    {
++        if (m_callbacks.progress) m_callbacks.progress(acknowledged, total);
++    }
++
++    void log(bool incoming, const std::string &line) const
++    {
++        if (m_callbacks.log) m_callbacks.log(incoming, line);
++    }
++
++    void set_paused(bool value)
++    {
++        if (m_paused == value) return;
++        m_paused = value;
++        if (m_callbacks.paused) m_callbacks.paused(value);
++    }
++
++    bool consume_host_event(const std::string &line)
++    {
++        if (!m_identity.empty() && (line == "start" || line == "Start"))
++            throw std::runtime_error(_u8L("The printer restarted. USB streaming stopped."));
++        std::smatch match;
++        if (!m_printing || !std::regex_search(line, match, host_action)) return false;
++        const char action = *match[1].first;
++        if (action == 'c' || action == 'C') throw std::runtime_error(_u8L("The printer canceled the serial print."));
++        set_paused(action == 'p' || action == 'P');
++        return true;
++    }
++
++    std::optional<std::string> buffered_line()
++    {
++        while (m_input_cursor < m_input_size) {
++            const char value = m_input[m_input_cursor++];
++            if (value == '\n' || value == '\r') {
++                std::string line(trim(m_partial));
++                m_partial.clear();
++                if (!line.empty()) {
++                    log(true, line);
++                    return line;
++                }
++            } else {
++                if (m_partial.size() == 16'384) throw std::runtime_error(_u8L("The printer returned an oversized USB message."));
++                m_partial += value;
++            }
++        }
++        return {};
++    }
++
++    std::optional<std::string> read_line(Clock::time_point expiry)
++    {
++        for (;;) {
++            check_open();
++            if (auto line = buffered_line()) return line;
++            const auto remaining = std::chrono::duration_cast<std::chrono::milliseconds>(expiry - Clock::now());
++            if (remaining <= 0ms) return {};
++            m_input_cursor = 0;
++            try { m_input_size = m_transport->read(m_input.data(), m_input.size(), std::min(read_poll, remaining)); }
++            catch (...) { check_open(); throw; }
++            check_open();
++            if (m_input_size > m_input.size()) throw std::runtime_error(_u8L("The USB port returned invalid data."));
++        }
++    }
++
++    void await_resume()
++    {
++        for (auto line = buffered_line(); line; line = buffered_line()) consume_host_event(*line);
++        while (m_paused) {
++            if (auto line = read_line(Clock::now() + read_poll)) consume_host_event(*line);
++        }
++    }
++
++    Response exchange(const std::string &wire, std::optional<std::size_t> number, std::chrono::milliseconds timeout,
++                      bool needs_identity, bool can_resend)
++    {
++        {
++            std::lock_guard lock(m_writer);
++            check_open();
++            m_transport->write(wire + "\n");
++        }
++        log(false, wire);
++        auto expiry = Clock::now() + timeout;
++        std::string identity;
++        for (;;) {
++            auto line = read_line(m_paused ? Clock::now() + read_poll : expiry);
++            if (!line) {
++                if (m_paused) continue;
++                throw std::runtime_error(formatted(_u8L("The printer did not acknowledge %1%."), number ? std::to_string(*number) : wire));
++            }
++            if (consume_host_event(*line) || std::regex_search(*line, keepalive)) {
++                expiry = Clock::now() + timeout;
++                continue;
++            }
++            if (std::regex_search(*line, firmware_id)) identity = *line;
++            std::smatch match;
++            if (std::regex_search(*line, match, resend_request)) {
++                const auto requested = parse_number(match[1].str());
++                if (!can_resend || !requested) throw std::runtime_error(formatted(_u8L("The printer returned %1%."), *line));
++                return {{}, requested};
++            }
++            if (std::regex_search(*line, print_error) && !(can_resend && std::regex_search(*line, line_error)))
++                throw std::runtime_error(formatted(_u8L("The printer reported %1%."), *line));
++            if (!std::regex_search(*line, acknowledgement) || (needs_identity && identity.empty())) continue;
++            if (number && std::regex_search(*line, match, advanced_ack) && parse_number(match[1].str()) != number) continue;
++            return {std::move(identity), {}};
++        }
++    }
++
++    void send_numbered(const Frame &frame)
++    {
++        const auto timeout = std::regex_search(frame.command, long_command) ? motion_timeout : command_timeout;
++        for (unsigned retry = 0; retry <= max_resends; ++retry) {
++            await_resume();
++            const auto result = exchange(frame.wire, frame.number, timeout, false, true);
++            if (!result.resend) return;
++            if (*result.resend != frame.number)
++                throw std::runtime_error(_u8L("The printer requested a different line. Streaming stopped to avoid replaying moves."));
++            if (retry == max_resends)
++                throw std::runtime_error(formatted(_u8L("The printer repeatedly rejected line %1%."), std::to_string(frame.number)));
++            // A numbered rejection may be followed by a bare ok. The identifiable
++            // M115 response separates it from the acknowledgment for the retry.
++            await_resume();
++            exchange("M115", {}, handshake_timeout, true, false);
++        }
++    }
++
++    std::unique_ptr<Transport> m_transport;
++    Callbacks m_callbacks;
++    std::mutex m_operation;
++    std::mutex m_writer;
++    std::atomic<bool> m_closed = false;
++    std::atomic<bool> m_stopping = false;
++    std::string m_identity;
++    bool m_printing = false;
++    bool m_paused = false;
++    std::array<char, 512> m_input{};
++    std::size_t m_input_cursor = 0;
++    std::size_t m_input_size = 0;
++    std::string m_partial;
++};
++
++Session::Session(std::unique_ptr<Transport> transport, Callbacks callbacks)
++    : m_impl(std::make_unique<Impl>(std::move(transport), std::move(callbacks))) {}
++
++Session::~Session() = default;
++
++std::size_t Session::validate(const std::filesystem::path &path)
++{
++    auto input = open_gcode(path);
++    return count_gcode(input);
++}
++
++std::string Session::identify() { return m_impl->identify(); }
++void Session::print(const std::filesystem::path &path) { m_impl->print(path); }
++void Session::emergency_stop() { m_impl->emergency_stop(); }
++void Session::close() noexcept { m_impl->close(); }
++
++#ifdef _WIN32
++
++namespace {
++
++constexpr unsigned prusa_vendor = 0x2c99;
++constexpr unsigned mini_product = 0x000c;
++
++std::optional<std::size_t> port_number(std::string_view name)
++{
++    if (!starts_with(name, "COM")) return {};
++    auto number = parse_number(name.substr(3));
++    if (number && *number == 0) return {};
++    return number;
++}
++
++class WinHandle {
++public:
++    explicit WinHandle(HANDLE handle) : m_handle(handle == INVALID_HANDLE_VALUE ? nullptr : handle) {}
++    ~WinHandle() { reset(); }
++
++    WinHandle(const WinHandle &) = delete;
++    WinHandle &operator=(const WinHandle &) = delete;
++
++    HANDLE get() const { return m_handle; }
++    void reset()
++    {
++        if (m_handle) CloseHandle(std::exchange(m_handle, nullptr));
++    }
++
++private:
++    HANDLE m_handle;
++};
++
++std::runtime_error windows_error(std::string message, DWORD code)
++{
++    return std::runtime_error(formatted(std::move(message), std::to_string(code)));
++}
++
++std::runtime_error last_windows_error(const char *message)
++{
++    const auto code = GetLastError();
++    return windows_error(_u8L(message), code);
++}
++
++class WindowsTransport final : public Transport {
++public:
++    explicit WindowsTransport(const std::wstring &path)
++        : m_port(CreateFileW(path.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_EXISTING,
++                            FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OVERLAPPED, nullptr))
++    {
++        const auto handle = m_port.get();
++        if (!handle) throw last_windows_error(L("Could not open the selected COM port (Windows error %1%)."));
++        DCB settings{};
++        settings.DCBlength = sizeof(settings);
++        if (!GetCommState(handle, &settings))
++            throw last_windows_error(L("Could not read the COM port settings (Windows error %1%)."));
++        settings.BaudRate = CBR_115200;
++        settings.ByteSize = 8;
++        settings.Parity = NOPARITY;
++        settings.StopBits = ONESTOPBIT;
++        settings.fBinary = TRUE;
++        settings.fParity = FALSE;
++        settings.fOutxCtsFlow = FALSE;
++        settings.fOutxDsrFlow = FALSE;
++        settings.fDtrControl = DTR_CONTROL_ENABLE;
++        settings.fDsrSensitivity = FALSE;
++        settings.fTXContinueOnXoff = TRUE;
++        settings.fOutX = FALSE;
++        settings.fInX = FALSE;
++        settings.fErrorChar = FALSE;
++        settings.fNull = FALSE;
++        settings.fRtsControl = RTS_CONTROL_ENABLE;
++        settings.fAbortOnError = FALSE;
++        COMMTIMEOUTS timeouts{};
++        timeouts.ReadIntervalTimeout = MAXDWORD;
++        timeouts.ReadTotalTimeoutMultiplier = MAXDWORD;
++        timeouts.ReadTotalTimeoutConstant = static_cast<DWORD>(read_poll.count());
++        timeouts.WriteTotalTimeoutConstant = 1'000;
++        if (!SetCommState(handle, &settings) || !SetCommTimeouts(handle, &timeouts))
++            throw last_windows_error(L("Could not configure 115200 baud on the COM port (Windows error %1%)."));
++    }
++
++    std::size_t read(char *buffer, std::size_t capacity, std::chrono::milliseconds timeout) override
++    {
++        std::shared_lock lock(m_handle_mutex);
++        return transfer(false, buffer, capacity, timeout);
++    }
++
++    void write(std::string_view bytes) override
++    {
++        std::shared_lock lock(m_handle_mutex);
++        const auto expiry = Clock::now() + 1s;
++        while (!bytes.empty()) {
++            const auto remaining = std::chrono::duration_cast<std::chrono::milliseconds>(expiry - Clock::now());
++            if (remaining <= 0ms) throw std::runtime_error(_u8L("The USB printer did not accept the command."));
++            const auto written = transfer(true, const_cast<char *>(bytes.data()), bytes.size(), remaining);
++            if (written == 0) throw std::runtime_error(_u8L("The USB printer did not accept the command."));
++            bytes.remove_prefix(written);
++        }
++    }
++
++    void close() noexcept override
++    {
++        std::unique_lock lock(m_handle_mutex);
++        m_port.reset();
++    }
++
++private:
++    DWORD transfer(bool writing, void *buffer, std::size_t size, std::chrono::milliseconds timeout) const
++    {
++        const auto handle = m_port.get();
++        if (!handle) throw std::runtime_error(_u8L("The USB connection was closed."));
++        WinHandle event(CreateEventW(nullptr, TRUE, FALSE, nullptr));
++        if (!event.get()) throw last_windows_error(L("Could not prepare the USB transfer (Windows error %1%)."));
++        OVERLAPPED operation{};
++        operation.hEvent = event.get();
++        const auto length = static_cast<DWORD>(size);
++        const BOOL immediate = writing ? WriteFile(handle, buffer, length, nullptr, &operation)
++                                       : ReadFile(handle, buffer, length, nullptr, &operation);
++        DWORD transferred = 0;
++        if (!immediate) {
++            const DWORD result = GetLastError();
++            if (result != ERROR_IO_PENDING)
++                throw windows_error(_u8L("USB serial transfer failed (Windows error %1%)."), result);
++            const DWORD wait = WaitForSingleObject(event.get(), static_cast<DWORD>(timeout.count()));
++            if (wait != WAIT_OBJECT_0) {
++                const DWORD wait_error = wait == WAIT_FAILED ? GetLastError() : ERROR_GEN_FAILURE;
++                // Keep the OVERLAPPED record and transfer buffer alive until
++                // the driver finishes canceling the request.
++                CancelIoEx(handle, &operation);
++                if (GetOverlappedResult(handle, &operation, &transferred, TRUE)) return transferred;
++                const auto completion_error = GetLastError();
++                if (wait == WAIT_TIMEOUT && completion_error == ERROR_OPERATION_ABORTED) return 0;
++                throw windows_error(_u8L("USB serial transfer failed (Windows error %1%)."),
++                                    wait == WAIT_TIMEOUT ? completion_error : wait_error);
++            }
++        }
++        if (!GetOverlappedResult(handle, &operation, &transferred, FALSE))
++            throw last_windows_error(L("USB serial transfer failed (Windows error %1%)."));
++        return transferred;
++    }
++
++    WinHandle m_port;
++    std::shared_mutex m_handle_mutex;
++};
++
++} // namespace
++
++std::vector<Port> discover_ports()
++{
++    auto devices = Slic3r::Utils::scan_serial_ports_extended();
++    devices.erase(std::remove_if(devices.begin(), devices.end(), [](const auto &device) { return !port_number(device.port); }), devices.end());
++    std::sort(devices.begin(), devices.end(), [](const auto &a, const auto &b) {
++        const bool a_mini = a.id_match(prusa_vendor, mini_product);
++        const bool b_mini = b.id_match(prusa_vendor, mini_product);
++        if (a_mini != b_mini) return a_mini;
++        const bool a_prusa = a.id_vendor == prusa_vendor || a.is_printer;
++        const bool b_prusa = b.id_vendor == prusa_vendor || b.is_printer;
++        if (a_prusa != b_prusa) return a_prusa;
++        return port_number(a.port) < port_number(b.port);
++    });
++    std::vector<Port> result;
++    for (auto &device : devices) {
++        if (std::any_of(result.begin(), result.end(), [&device](const Port &port) { return port.name == device.port; })) continue;
++        if (device.friendly_name.empty()) device.friendly_name = device.port;
++        else if (device.friendly_name.find(device.port) == std::string::npos)
++            device.friendly_name += " (" + device.port + ")";
++        result.push_back({std::move(device.port), std::move(device.friendly_name), device.id_match(prusa_vendor, mini_product)});
++    }
++    return result;
++}
++
++UsbStatus probe_mini_usb(const std::vector<Port> &ports)
++{
++    if (std::any_of(ports.begin(), ports.end(), [](const Port &port) { return port.is_mini; })) return UsbStatus::ready;
++
++    // Enumerate present USB devices outside the Ports class as well. A MINI
++    // with no serial driver binding can still have a USB device instance.
++    const auto devices = SetupDiGetClassDevsW(nullptr, L"USB", nullptr, DIGCF_PRESENT | DIGCF_ALLCLASSES);
++    if (devices == INVALID_HANDLE_VALUE) return UsbStatus::unavailable;
++    const std::unique_ptr<void, decltype(&SetupDiDestroyDeviceInfoList)> list(devices, &SetupDiDestroyDeviceInfoList);
++    constexpr std::wstring_view mini_id = L"USB\\VID_2C99&PID_000C";
++    for (DWORD index = 0;; ++index) {
++        SP_DEVINFO_DATA device{};
++        device.cbSize = sizeof(device);
++        if (!SetupDiEnumDeviceInfo(list.get(), index, &device))
++            return GetLastError() == ERROR_NO_MORE_ITEMS ? UsbStatus::not_detected : UsbStatus::unavailable;
++        std::array<wchar_t, 256> id{};
++        if (!SetupDiGetDeviceInstanceIdW(list.get(), &device, id.data(), static_cast<DWORD>(id.size()), nullptr)) continue;
++        const auto prefix_size = static_cast<int>(mini_id.size());
++        if (CompareStringOrdinal(id.data(), prefix_size, mini_id.data(), prefix_size, TRUE) == CSTR_EQUAL
++            && (id[mini_id.size()] == L'\\' || id[mini_id.size()] == L'&'))
++            return UsbStatus::detected_without_port;
++    }
++}
++
++std::unique_ptr<Transport> open_port(const std::string &name)
++{
++    if (!port_number(name)) throw std::runtime_error(_u8L("Choose a Windows COM port."));
++    return std::make_unique<WindowsTransport>(L"\\\\.\\" + std::wstring(name.begin(), name.end()));
++}
++
++#else
++
++std::vector<Port> discover_ports() { return {}; }
++
++UsbStatus probe_mini_usb(const std::vector<Port> &) { return UsbStatus::unavailable; }
++
++std::unique_ptr<Transport> open_port(const std::string &)
++{
++    throw std::runtime_error(_u8L("MINI+ USB streaming is available on Windows."));
++}
++
++#endif
++
++} // namespace Slic3r::GUI::LayerDepotMini
+diff --git a/src/slic3r/GUI/LayerDepotMiniSerial.hpp b/src/slic3r/GUI/LayerDepotMiniSerial.hpp
+new file mode 100644
+index 0000000000000000000000000000000000000000..f0900fac07f8c870378ed1a471203e1436bb3467
+--- /dev/null
++++ b/src/slic3r/GUI/LayerDepotMiniSerial.hpp
+@@ -0,0 +1,63 @@
++#pragma once
++
++#include <chrono>
++#include <cstddef>
++#include <filesystem>
++#include <functional>
++#include <memory>
++#include <string>
++#include <string_view>
++#include <vector>
++
++namespace Slic3r::GUI::LayerDepotMini {
++
++struct Port {
++    std::string name;
++    std::string label;
++    bool is_mini = false;
++};
++
++enum class UsbStatus { ready, detected_without_port, not_detected, unavailable };
++
++class Transport {
++public:
++    virtual ~Transport() = default;
++    // A zero-byte read indicates timeout. Other failures throw.
++    virtual std::size_t read(char *buffer, std::size_t capacity, std::chrono::milliseconds timeout) = 0;
++    virtual void write(std::string_view bytes) = 0;
++    virtual void close() noexcept = 0;
++};
++
++std::vector<Port> discover_ports();
++UsbStatus probe_mini_usb(const std::vector<Port> &ports);
++std::unique_ptr<Transport> open_port(const std::string &name);
++
++struct Callbacks {
++    std::function<void(std::size_t acknowledged, std::size_t total)> progress;
++    std::function<void(bool paused)> paused;
++    std::function<void(bool incoming, const std::string &line)> log;
++};
++
++class Session {
++public:
++    explicit Session(std::unique_ptr<Transport> transport, Callbacks callbacks = {});
++    ~Session();
++
++    Session(const Session &) = delete;
++    Session &operator=(const Session &) = delete;
++
++    static std::size_t validate(const std::filesystem::path &path);
++
++    // Call identify and print on a worker. close and emergency_stop may
++    // be called by a second worker to interrupt a pending acknowledgment.
++    std::string identify();
++    void print(const std::filesystem::path &path);
++    void emergency_stop();
++    void close() noexcept;
++
++private:
++    class Impl;
++    std::unique_ptr<Impl> m_impl;
++};
++
++} // namespace Slic3r::GUI::LayerDepotMini
+diff --git a/src/slic3r/GUI/LayerDepotStreamDialog.cpp b/src/slic3r/GUI/LayerDepotStreamDialog.cpp
+new file mode 100644
+index 0000000000000000000000000000000000000000..e5a79e52259b08fff9d7b6c4af8eba8d1a3aead2
+--- /dev/null
++++ b/src/slic3r/GUI/LayerDepotStreamDialog.cpp
+@@ -0,0 +1,520 @@
++#include "LayerDepotStreamDialog.hpp"
++
++#include "I18N.hpp"
++#include "LayerDepotBuddyDialog.hpp"
++#include "LayerDepotMiniSerial.hpp"
++
++#include <algorithm>
++#include <atomic>
++#include <chrono>
++#include <cstddef>
++#include <exception>
++#include <filesystem>
++#include <future>
++#include <memory>
++#include <mutex>
++#include <optional>
++#include <string>
++#include <system_error>
++#include <utility>
++#include <vector>
++#include <wx/button.h>
++#include <wx/choice.h>
++#include <wx/event.h>
++#include <wx/font.h>
++#include <wx/gauge.h>
++#include <wx/msgdlg.h>
++#include <wx/sizer.h>
++#include <wx/stattext.h>
++#include <wx/string.h>
++#include <wx/textctrl.h>
++#include <wx/timer.h>
++
++namespace Slic3r::GUI {
++namespace {
++
++namespace Mini = LayerDepotMini;
++
++struct PrinterProgress {
++    std::atomic<std::size_t> sent{0};
++    std::atomic<std::size_t> total{0};
++    std::atomic<bool> paused{false};
++};
++
++class PrinterConnection
++{
++public:
++    bool publish(const std::shared_ptr<Mini::Session> &session)
++    {
++        std::lock_guard<std::mutex> lock(m_mutex);
++        if (m_cancelled)
++            return false;
++        m_session = session;
++        return true;
++    }
++
++    std::shared_ptr<Mini::Session> session()
++    {
++        std::lock_guard<std::mutex> lock(m_mutex);
++        return m_session;
++    }
++
++    std::shared_ptr<Mini::Session> cancel()
++    {
++        std::lock_guard<std::mutex> lock(m_mutex);
++        m_cancelled = true;
++        return m_session;
++    }
++
++private:
++    std::mutex m_mutex;
++    std::shared_ptr<Mini::Session> m_session;
++    bool m_cancelled = false;
++};
++
++template<class T>
++bool ready(const std::future<T> &task)
++{
++    return task.valid() && task.wait_for(std::chrono::seconds(0)) == std::future_status::ready;
++}
++
++wxString usb_text(const std::string &text)
++{
++    return wxString::FromUTF8(text.data(), text.size());
++}
++
++enum class Phase { Idle, Connecting, Connected, Printing, Stopping, Complete };
++
++} // namespace
++
++class LayerDepotStreamDialog::Impl final : public wxEvtHandler
++{
++public:
++    Impl(LayerDepotStreamDialog &dialog, std::filesystem::path gcode_path, const wxString &job_name)
++        : m_dialog(dialog), m_gcode_path(std::move(gcode_path)),
++          m_job_name(job_name.IsEmpty() ? wxString("print.gcode") : job_name), m_timer(this)
++    {
++        std::error_code file_error;
++        m_has_job = std::filesystem::is_regular_file(m_gcode_path, file_error) &&
++                    std::filesystem::file_size(m_gcode_path, file_error) > 0 && !file_error;
++
++        const int margin = m_dialog.FromDIP(16);
++        const int gap = m_dialog.FromDIP(8);
++        auto *layout = new wxBoxSizer(wxVERTICAL);
++        auto *job = new wxStaticText(&m_dialog, wxID_ANY, job_name.IsEmpty() ? _L("Sliced plate") : job_name,
++                                     wxDefaultPosition, wxDefaultSize, wxST_ELLIPSIZE_END | wxST_NO_AUTORESIZE);
++        job->SetFont(job->GetFont().Bold());
++        job->SetMinSize(wxSize(m_dialog.FromDIP(490), -1));
++        layout->Add(job, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, margin);
++
++        auto *connection = new wxBoxSizer(wxHORIZONTAL);
++        connection->Add(new wxStaticText(&m_dialog, wxID_ANY, _L("USB port")), 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, gap);
++        m_ports_control = new wxChoice(&m_dialog, wxID_ANY);
++        m_reload = new wxButton(&m_dialog, wxID_ANY, _L("Refresh"));
++        m_connect = new wxButton(&m_dialog, wxID_ANY, _L("Connect"));
++        connection->Add(m_ports_control, 1, wxALIGN_CENTER_VERTICAL | wxRIGHT, gap);
++        connection->Add(m_reload, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, gap);
++        connection->Add(m_connect, 0, wxALIGN_CENTER_VERTICAL);
++        layout->Add(connection, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, margin);
++
++        m_progress = new wxGauge(&m_dialog, wxID_ANY, 100);
++        layout->Add(m_progress, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, margin);
++        m_status = new wxStaticText(&m_dialog, wxID_ANY, wxEmptyString);
++        layout->Add(m_status, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, margin);
++        m_details = new wxTextCtrl(&m_dialog, wxID_ANY, wxEmptyString, wxDefaultPosition,
++                                   wxSize(-1, m_dialog.FromDIP(65)), wxTE_READONLY | wxTE_MULTILINE | wxTE_WORDWRAP);
++        layout->Add(m_details, 1, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, margin);
++        m_details->Hide();
++
++        auto *actions = new wxBoxSizer(wxHORIZONTAL);
++        m_stop = new wxButton(&m_dialog, wxID_ANY, _L("Emergency stop"));
++        m_buddy = new wxButton(&m_dialog, wxID_ANY, _L("Android Buddy…"));
++        m_close = new wxButton(&m_dialog, wxID_CANCEL, _L("Close"));
++        m_start = new wxButton(&m_dialog, wxID_ANY, _L("Start print"));
++        actions->Add(m_stop, 0, wxRIGHT, gap);
++        actions->Add(m_buddy, 0);
++        actions->AddStretchSpacer();
++        actions->Add(m_close, 0, wxRIGHT, gap);
++        actions->Add(m_start, 0);
++        layout->Add(actions, 0, wxEXPAND | wxALL, margin);
++
++        m_reload->Bind(wxEVT_BUTTON, &Impl::on_reload, this);
++        m_ports_control->Bind(wxEVT_CHOICE, &Impl::on_port, this);
++        m_connect->Bind(wxEVT_BUTTON, &Impl::on_connect, this);
++        m_start->Bind(wxEVT_BUTTON, &Impl::on_start, this);
++        m_stop->Bind(wxEVT_BUTTON, &Impl::on_stop, this);
++        m_buddy->Bind(wxEVT_BUTTON, &Impl::on_buddy, this);
++        m_close->Bind(wxEVT_BUTTON, &Impl::on_close, this);
++        m_dialog.Bind(wxEVT_CLOSE_WINDOW, &Impl::on_window_close, this);
++        Bind(wxEVT_TIMER, &Impl::on_timer, this, m_timer.GetId());
++        m_close->SetDefault();
++
++        refresh_ports();
++        m_dialog.SetSizerAndFit(layout);
++        m_dialog.SetMinSize(m_dialog.GetSize());
++        m_dialog.CenterOnParent();
++        m_timer.Start(100);
++    }
++
++    ~Impl() override
++    {
++        m_timer.Stop();
++        if (m_interrupt.valid())
++            m_interrupt.wait();
++        if (m_connection) {
++            if (const auto session = m_connection->cancel()) {
++                if (m_phase == Phase::Printing) {
++                    try {
++                        session->emergency_stop();
++                    } catch (...) {
++                        session->close();
++                    }
++                } else {
++                    session->close();
++                }
++            }
++        }
++        if (m_worker.valid())
++            m_worker.wait();
++    }
++
++private:
++    void fit_layout()
++    {
++        if (auto *layout = m_dialog.GetSizer()) {
++            const wxSize minimum = layout->CalcMin();
++            const wxSize size = m_dialog.GetClientSize();
++            m_dialog.SetMinClientSize(minimum);
++            if (size.GetWidth() < minimum.GetWidth() || size.GetHeight() < minimum.GetHeight())
++                m_dialog.SetClientSize(std::max(size.GetWidth(), minimum.GetWidth()),
++                                       std::max(size.GetHeight(), minimum.GetHeight()));
++        }
++        m_dialog.Layout();
++    }
++
++    void set_status(const wxString &status)
++    {
++        if (status == m_status_text)
++            return;
++        m_status_text = status;
++        m_status->SetLabel(status);
++        m_status->Wrap(m_dialog.FromDIP(490));
++        fit_layout();
++    }
++
++    void set_details(const wxString &text)
++    {
++        m_details->ChangeValue(text);
++        const bool visible = !text.IsEmpty();
++        if (m_details->IsShown() != visible) {
++            m_details->Show(visible);
++            fit_layout();
++        }
++    }
++
++    void show_exception(const wxString &status, const std::exception &error)
++    {
++        set_status(status);
++        set_details(_L(error.what()));
++    }
++
++    void update_controls()
++    {
++        const bool idle = m_phase == Phase::Idle;
++        const bool connected = m_phase == Phase::Connected || m_phase == Phase::Complete;
++        m_ports_control->Enable(idle && !m_ports.empty());
++        m_reload->Enable(idle);
++        m_connect->SetLabel(connected ? _L("Disconnect") : _L("Connect"));
++        m_connect->Enable(connected || (idle && m_has_job && m_ports_control->GetSelection() != wxNOT_FOUND));
++        m_start->Enable(m_phase == Phase::Connected);
++        m_stop->Enable(m_phase == Phase::Printing);
++        m_buddy->Enable(idle && m_has_job);
++        m_close->Enable(m_phase != Phase::Stopping);
++    }
++
++    void refresh_ports()
++    {
++        m_ports_control->Clear();
++        m_ports.clear();
++        set_details(wxEmptyString);
++        try {
++            m_ports = Mini::discover_ports();
++            int selection = wxNOT_FOUND;
++            int mini_selection = wxNOT_FOUND;
++            for (const auto &port : m_ports) {
++                const int index = m_ports_control->Append(usb_text(port.label.empty() ? port.name : port.label));
++                if (port.name == m_manually_selected_port)
++                    selection = index;
++                if (port.is_mini && mini_selection == wxNOT_FOUND)
++                    mini_selection = index;
++            }
++            if (selection == wxNOT_FOUND)
++                selection = mini_selection;
++            if (selection == wxNOT_FOUND && !m_ports.empty())
++                selection = 0;
++            if (selection != wxNOT_FOUND)
++                m_ports_control->SetSelection(selection);
++            const auto usb_status = Mini::probe_mini_usb(m_ports);
++            if (!m_has_job)
++                set_status(_L("The sliced G-code is missing or empty. Close this window and slice the plate again."));
++            else if (usb_status == Mini::UsbStatus::detected_without_port) {
++                set_status(_L("Windows detected the MINI+ on USB but did not assign a COM port."));
++                set_details(_L("Windows 10 and 11 include the USB Serial driver. Check Device Manager and Windows Update, then refresh."));
++            } else if (usb_status == Mini::UsbStatus::not_detected || m_ports.empty()) {
++                set_status(_L("Power on the MINI+, connect a micro-USB data cable, and refresh the port list."));
++            } else {
++                set_status(_L("Select the USB port connected to your Original Prusa MINI+."));
++            }
++        } catch (const std::exception &error) {
++            show_exception(_L("Could not list USB ports."), error);
++        }
++        update_controls();
++    }
++
++    void on_reload(wxCommandEvent &) { refresh_ports(); }
++    void on_port(wxCommandEvent &)
++    {
++        const int selected = m_ports_control->GetSelection();
++        if (selected != wxNOT_FOUND)
++            m_manually_selected_port = m_ports[selected].name;
++        update_controls();
++    }
++
++    void on_connect(wxCommandEvent &)
++    {
++        if (m_phase == Phase::Connected || m_phase == Phase::Complete) {
++            interrupt(false, false);
++            return;
++        }
++        const int selection = m_ports_control->GetSelection();
++        if (m_phase != Phase::Idle || !m_has_job || selection == wxNOT_FOUND)
++            return;
++        const auto port = m_ports[selection].name;
++        auto connection = std::make_shared<PrinterConnection>();
++        auto progress = std::make_shared<PrinterProgress>();
++        try {
++            m_worker = std::async(std::launch::async, [port, connection, progress] {
++                Mini::Callbacks callbacks;
++                callbacks.progress = [progress](std::size_t sent, std::size_t total) {
++                    progress->total.store(total);
++                    progress->sent.store(sent);
++                };
++                callbacks.paused = [progress](bool paused) { progress->paused.store(paused); };
++                auto session = std::make_shared<Mini::Session>(Mini::open_port(port), std::move(callbacks));
++                if (!connection->publish(session)) {
++                    session->close();
++                    return std::string();
++                }
++                return session->identify();
++            });
++        } catch (const std::exception &error) {
++            show_exception(_L("Could not start the USB connection."), error);
++            return;
++        }
++        m_connection = std::move(connection);
++        m_counts = std::move(progress);
++        m_phase = Phase::Connecting;
++        m_progress->SetValue(0);
++        set_details(wxEmptyString);
++        set_status(_L("Connecting and checking the printer firmware…"));
++        update_controls();
++    }
++
++    void on_start(wxCommandEvent &)
++    {
++        if (m_phase != Phase::Connected)
++            return;
++        const auto session = m_connection->session();
++        if (!session)
++            return;
++        try {
++            m_worker = std::async(std::launch::async, [session, gcode_path = m_gcode_path] {
++                session->print(gcode_path);
++                return std::string();
++            });
++        } catch (const std::exception &error) {
++            show_exception(_L("Could not start the print."), error);
++            return;
++        }
++        m_phase = Phase::Printing;
++        set_status(_L("Preparing the G-code for USB printing…"));
++        update_controls();
++    }
++
++    void interrupt(bool emergency, bool close_after)
++    {
++        try {
++            m_interrupt = std::async(std::launch::async, [connection = m_connection, emergency] {
++                const auto session = connection->cancel();
++                if (!session)
++                    return;
++                if (emergency)
++                    session->emergency_stop();
++                else
++                    session->close();
++            });
++        } catch (const std::exception &error) {
++            show_exception(emergency ? _L("Could not send an emergency stop. Use the printer controls.")
++                                    : _L("Could not close the USB connection."), error);
++            return;
++        }
++        m_emergency = emergency;
++        m_close_after_interrupt = close_after;
++        m_interrupt_error.reset();
++        m_phase = Phase::Stopping;
++        set_status(emergency ? _L("Sending emergency stop…") : _L("Closing the USB connection…"));
++        update_controls();
++    }
++
++    void on_stop(wxCommandEvent &)
++    {
++        if (m_phase == Phase::Printing)
++            interrupt(true, false);
++    }
++
++    void on_buddy(wxCommandEvent &)
++    {
++        if (m_phase == Phase::Idle && m_has_job)
++            show_layer_depot_buddy_dialog(&m_dialog, m_gcode_path, m_job_name);
++    }
++
++    void request_close()
++    {
++        if (m_phase == Phase::Stopping)
++            return;
++        if (m_phase == Phase::Printing) {
++            wxMessageDialog confirm(&m_dialog, _L("Send an emergency stop to the MINI+ before closing this print window?"),
++                                    _L("Stop the print"), wxYES_NO | wxNO_DEFAULT | wxICON_WARNING);
++            if (confirm.ShowModal() != wxID_YES)
++                return;
++            if (m_phase == Phase::Printing) {
++                interrupt(true, true);
++                return;
++            }
++        }
++        if (m_connection) {
++            interrupt(false, true);
++        } else {
++            m_dialog.EndModal(wxID_CANCEL);
++        }
++    }
++
++    void on_close(wxCommandEvent &) { request_close(); }
++
++    void on_window_close(wxCloseEvent &event)
++    {
++        if (event.CanVeto()) {
++            event.Veto();
++            request_close();
++        } else {
++            event.Skip();
++        }
++    }
++
++    void on_timer(wxTimerEvent &)
++    {
++        if (ready(m_worker)) {
++            try {
++                const std::string result = m_worker.get();
++                if (m_phase == Phase::Connecting) {
++                    m_phase = Phase::Connected;
++                    set_status(_L("Original Prusa MINI+ verified. Select Start print when ready."));
++                    set_details(usb_text(result));
++                } else if (m_phase == Phase::Printing) {
++                    m_phase = Phase::Complete;
++                    m_progress->SetValue(100);
++                    set_status(_L("Print complete. The printer finished executing the job."));
++                }
++            } catch (const std::exception &error) {
++                if (m_phase != Phase::Stopping) {
++                    const bool printing = m_phase == Phase::Printing;
++                    if (const auto session = m_connection->cancel())
++                        session->close();
++                    m_connection.reset();
++                    m_phase = Phase::Idle;
++                    show_exception(printing ? _L("USB printing stopped. Check the printer and its heaters before retrying.")
++                                             : _L("Could not connect to an Original Prusa MINI+."), error);
++                }
++            }
++            update_controls();
++        }
++        if (ready(m_interrupt)) {
++            try {
++                m_interrupt.get();
++            } catch (const std::exception &error) {
++                m_interrupt_error = _L(error.what());
++            }
++        }
++        if (m_phase == Phase::Stopping && !m_worker.valid() && !m_interrupt.valid()) {
++            m_connection.reset();
++            m_phase = Phase::Idle;
++            m_progress->SetValue(0);
++            if (m_interrupt_error) {
++                set_status(m_emergency ? _L("Could not confirm that an emergency stop was sent. Use the printer controls.")
++                                       : _L("Could not close the USB connection cleanly."));
++                set_details(*m_interrupt_error);
++            } else if (m_close_after_interrupt) {
++                m_dialog.EndModal(wxID_CANCEL);
++                return;
++            } else {
++                set_status(m_emergency ? _L("Emergency stop sent. Check the printer and reset it before reconnecting.")
++                                       : _L("USB disconnected."));
++                set_details(wxEmptyString);
++            }
++            update_controls();
++        }
++        if (m_phase == Phase::Connecting) {
++            m_progress->Pulse();
++        } else if (m_phase == Phase::Printing) {
++            const std::size_t total = m_counts->total.load();
++            const std::size_t sent = m_counts->sent.load();
++            if (total != 0)
++                m_progress->SetValue(static_cast<int>(100.0 * std::min(sent, total) / total));
++            else
++                m_progress->Pulse();
++            if (m_counts->paused.load())
++                set_status(_L("The printer paused the job. Use its controls to resume or stop."));
++            else if (total != 0 && sent >= total)
++                set_status(_L("All commands acknowledged. Waiting for the printer to finish its moves…"));
++            else if (total != 0)
++                set_status(wxString::Format(_L("Commands acknowledged %zu / %zu"), sent, total));
++        }
++    }
++
++    LayerDepotStreamDialog &m_dialog;
++    const std::filesystem::path m_gcode_path;
++    const wxString m_job_name;
++    wxTimer m_timer;
++    Phase m_phase = Phase::Idle;
++    bool m_has_job = false;
++    bool m_emergency = false;
++    bool m_close_after_interrupt = false;
++    std::vector<Mini::Port> m_ports;
++    std::string m_manually_selected_port;
++    std::shared_ptr<PrinterConnection> m_connection;
++    std::shared_ptr<PrinterProgress> m_counts;
++    std::future<std::string> m_worker;
++    std::future<void> m_interrupt;
++    wxString m_status_text;
++    std::optional<wxString> m_interrupt_error;
++    wxChoice *m_ports_control = nullptr;
++    wxButton *m_reload = nullptr;
++    wxButton *m_connect = nullptr;
++    wxButton *m_start = nullptr;
++    wxButton *m_stop = nullptr;
++    wxButton *m_buddy = nullptr;
++    wxButton *m_close = nullptr;
++    wxGauge *m_progress = nullptr;
++    wxStaticText *m_status = nullptr;
++    wxTextCtrl *m_details = nullptr;
++};
++
++LayerDepotStreamDialog::LayerDepotStreamDialog(wxWindow *parent, std::filesystem::path gcode_path, const wxString &job_name)
++    : wxDialog(parent, wxID_ANY, _L("Stream to Printer"), wxDefaultPosition, wxDefaultSize,
++               wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER),
++      m_impl(std::make_unique<Impl>(*this, std::move(gcode_path), job_name))
++{}
++
++LayerDepotStreamDialog::~LayerDepotStreamDialog() = default;
++
++} // namespace Slic3r::GUI
+diff --git a/src/slic3r/GUI/LayerDepotStreamDialog.hpp b/src/slic3r/GUI/LayerDepotStreamDialog.hpp
+new file mode 100644
+index 0000000000000000000000000000000000000000..6b32505b8a25425b9e2e049642bb401bf0272fa9
+--- /dev/null
++++ b/src/slic3r/GUI/LayerDepotStreamDialog.hpp
+@@ -0,0 +1,20 @@
++#pragma once
++
++#include <filesystem>
++#include <memory>
++#include <wx/dialog.h>
++
++namespace Slic3r::GUI {
++
++class LayerDepotStreamDialog final : public wxDialog
++{
++public:
++    LayerDepotStreamDialog(wxWindow *parent, std::filesystem::path gcode_path, const wxString &job_name);
++    ~LayerDepotStreamDialog() override;
++
++private:
++    class Impl;
++    std::unique_ptr<Impl> m_impl;
++};
++
++} // namespace Slic3r::GUI
+diff --git a/src/slic3r/GUI/LayerDepotUpdater.cpp b/src/slic3r/GUI/LayerDepotUpdater.cpp
+new file mode 100644
+index 0000000000000000000000000000000000000000..3f97a13150f9331d4d4767eafc98b8162c8bb455
+--- /dev/null
++++ b/src/slic3r/GUI/LayerDepotUpdater.cpp
+@@ -0,0 +1,375 @@
++#include "LayerDepotUpdater.hpp"
++
++#include "BackgroundSlicingProcess.hpp"
++#include "GUI.hpp"
++#include "GUI_App.hpp"
++#include "GUI_Utils.hpp"
++#include "I18N.hpp"
++#include "MainFrame.hpp"
++#include "MsgDialog.hpp"
++#include "NotificationManager.hpp"
++#include "Plater.hpp"
++#include "Widgets/Button.hpp"
++#include "Widgets/DialogButtons.hpp"
++#include "Widgets/Label.hpp"
++#include "Widgets/ProgressBar.hpp"
++#include "format.hpp"
++#include "libslic3r/Utils.hpp"
++
++#include <algorithm>
++#include <array>
++#include <string>
++#include <system_error>
++#include <utility>
++
++#include <boost/log/trivial.hpp>
++#include <nlohmann/json.hpp>
++#include <wx/colour.h>
++#include <wx/dialog.h>
++#include <wx/sizer.h>
++#include <wx/stattext.h>
++#include <wx/stdpaths.h>
++#include <wx/string.h>
++#include <wx/utils.h>
++#include <wx/msw/wrapwin.h>
++
++namespace Slic3r::GUI {
++namespace {
++
++using Clock = std::chrono::steady_clock;
++namespace fs = std::filesystem;
++
++constexpr auto check_interval = std::chrono::hours(1);
++constexpr int poll_interval_ms = 1000;
++constexpr DWORD max_update_state_bytes = 16 * 1024;
++
++HANDLE spawn_launcher(const fs::path &launcher, const std::wstring &arguments)
++{
++    std::wstring command = L"\"" + launcher.native() + L"\" " + arguments;
++    STARTUPINFOW startup{};
++    startup.cb = sizeof(startup);
++    PROCESS_INFORMATION process{};
++    if (!CreateProcessW(launcher.c_str(), command.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW,
++                        nullptr, launcher.parent_path().c_str(), &startup, &process)) {
++        BOOST_LOG_TRIVIAL(warning) << "Layer Depot update launcher failed to start: " << GetLastError();
++        return nullptr;
++    }
++    CloseHandle(process.hThread);
++    return process.hProcess;
++}
++
++nlohmann::json read_state(const fs::path &path)
++{
++    HANDLE file = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
++                             nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
++    if (file == INVALID_HANDLE_VALUE)
++        return nullptr;
++    ScopeGuard close_file([file] { CloseHandle(file); });
++    std::array<char, max_update_state_bytes + 1> data{};
++    DWORD bytes = 0;
++    if (!ReadFile(file, data.data(), static_cast<DWORD>(data.size()), &bytes, nullptr)
++        || bytes == 0 || bytes > max_update_state_bytes)
++        return nullptr;
++    // The launcher replaces the file atomically. An absent or malformed state can be retried.
++    return nlohmann::json::parse(data.data(), data.data() + bytes, nullptr, false);
++}
++
++bool processing(const std::string &phase)
++{
++    return phase == "checking" || phase == "downloading" || phase == "verifying" || phase == "staging";
++}
++
++} // namespace
++
++class LayerDepotUpdateDialog final : public DPIDialog
++{
++public:
++    explicit LayerDepotUpdateDialog(wxWindow *parent)
++        : DPIDialog(parent, wxID_ANY, _L("Layer Depot updates"), wxDefaultPosition, wxDefaultSize,
++                    wxCAPTION | wxCLOSE_BOX)
++    {
++        SetBackgroundColour(*wxWHITE);
++        SetFont(Label::Body_14);
++        const int margin = FromDIP(16);
++        auto *layout = new wxBoxSizer(wxVERTICAL);
++        m_status = new wxStaticText(this, wxID_ANY, wxEmptyString);
++        m_status->SetMinSize(FromDIP(wxSize(410, 40)));
++        layout->Add(m_status, 0, wxEXPAND | wxTOP | wxLEFT | wxRIGHT, margin);
++        m_progress = new ::ProgressBar(this, wxID_ANY, 100);
++        m_progress->SetMinSize(FromDIP(wxSize(410, 8)));
++        layout->Add(m_progress, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, margin);
++
++        auto *actions = new DialogButtons(this, {"Close", L("Restart to update")}, _L("Restart to update"));
++        auto *close = actions->GetFIRST();
++        close->SetId(wxID_CANCEL);
++        close->Bind(wxEVT_BUTTON, [this](wxCommandEvent &) { EndModal(wxID_CANCEL); });
++        m_restart = actions->GetLAST();
++        m_restart->Bind(wxEVT_BUTTON, [this](wxCommandEvent &) { EndModal(wxID_APPLY); });
++        layout->Add(actions, 0, wxEXPAND);
++
++        SetSizerAndFit(layout);
++        CenterOnParent();
++        wxGetApp().UpdateDlgDarkUI(this);
++    }
++
++    void render(const wxString &status, int percent, bool restart)
++    {
++        if (m_previous_status != status) {
++            m_previous_status = status;
++            m_status->SetLabel(status);
++            m_status->Wrap(-1);
++            m_status->Wrap(FromDIP(410));
++            GetSizer()->Fit(this);
++        }
++        const bool show_progress = percent >= 0;
++        if (m_progress->IsShown() != show_progress) {
++            m_progress->Show(show_progress);
++            GetSizer()->Fit(this);
++        }
++        if (show_progress)
++            m_progress->SetValue(percent);
++        m_restart->Enable(restart);
++    }
++
++protected:
++    void on_dpi_changed(const wxRect &) override
++    {
++        m_status->SetMinSize(FromDIP(wxSize(410, 40)));
++        m_status->SetLabel(m_previous_status);
++        m_status->Wrap(-1);
++        m_status->Wrap(FromDIP(410));
++        m_progress->Rescale();
++        m_progress->SetMinSize(FromDIP(wxSize(410, 8)));
++        GetSizer()->SetSizeHints(this);
++        Refresh();
++    }
++
++private:
++    wxString m_previous_status;
++    wxStaticText *m_status;
++    ::ProgressBar *m_progress;
++    Button *m_restart;
++};
++
++LayerDepotUpdater::LayerDepotUpdater(GUI_App &app)
++    : m_app(app), m_timer(this)
++{
++    wxString install, version;
++    if (!wxGetEnv("LAYER_DEPOT_INSTALL_ROOT", &install) || !wxGetEnv("LAYER_DEPOT_CURRENT_VERSION", &version))
++        return;
++    const fs::path executable(wxStandardPaths::Get().GetExecutablePath().ToStdWstring());
++    const fs::path version_dir = executable.parent_path();
++    const fs::path versions = version_dir.parent_path();
++    const fs::path root = versions.parent_path();
++    std::error_code error;
++    if (versions.filename() != L"versions" || version_dir.filename() != fs::path(version.ToStdWstring())
++        || !fs::equivalent(root, fs::path(install.ToStdWstring()), error))
++        return;
++    const fs::path launcher = root / L"Layer Depot.exe";
++    if (!fs::is_regular_file(launcher, error))
++        return;
++    m_launcher = launcher;
++    m_state_path = root / L"update-state.json";
++    m_current_version = into_u8(version);
++    Bind(wxEVT_TIMER, &LayerDepotUpdater::on_timer, this, m_timer.GetId());
++}
++
++LayerDepotUpdater::~LayerDepotUpdater()
++{
++    m_timer.Stop();
++    if (m_check_process != nullptr)
++        CloseHandle(m_check_process);
++}
++
++void LayerDepotUpdater::check(bool manual)
++{
++    if (m_launcher.empty()) {
++        if (manual)
++            MessageDialog(m_app.mainframe, _L("Open Layer Depot.exe from the installed package to use automatic updates."),
++                          _L("Layer Depot updates"), wxOK | wxICON_INFORMATION).ShowModal();
++        return;
++    }
++
++    refresh_state();
++    if (m_check_process == nullptr && m_state.phase != "ready")
++        start_check();
++    if (!m_timer.IsRunning())
++        m_timer.Start(poll_interval_ms);
++
++    if (!manual || m_app.mainframe == nullptr || m_dialog != nullptr)
++        return;
++    LayerDepotUpdateDialog dialog(m_app.mainframe);
++    m_dialog = &dialog;
++    int result;
++    {
++        ScopeGuard reset_dialog([this] { m_dialog = nullptr; });
++        refresh_dialog();
++        result = dialog.ShowModal();
++    }
++    if (result == wxID_APPLY)
++        request_restart();
++}
++
++void LayerDepotUpdater::start_check()
++{
++    m_next_check = Clock::now() + check_interval;
++    m_check_process = spawn_launcher(m_launcher, L"--check-update");
++    m_state = {};
++    m_state.phase = m_check_process == nullptr ? "error" : "checking";
++}
++
++void LayerDepotUpdater::refresh_state()
++{
++    std::error_code error;
++    const auto last_write = fs::last_write_time(m_state_path, error);
++    if (error || last_write == m_last_state_write)
++        return;
++    const nlohmann::json data = read_state(m_state_path);
++    if (!data.is_object())
++        return;
++    try {
++        if (data.value("currentVersion", std::string()) != m_current_version)
++            return;
++        State state;
++        state.phase = data.value("phase", std::string());
++        state.version = data.value("version", std::string());
++        state.error = data.value("error", std::string());
++        state.downloaded = data.value("downloadedBytes", std::uint64_t(0));
++        state.total = data.value("totalBytes", std::uint64_t(0));
++        if (state.phase == "ready" && (state.version.empty() || state.version == m_current_version))
++            return;
++        m_last_state_write = last_write;
++        m_state = std::move(state);
++    } catch (const nlohmann::json::exception &) {
++        // A state file unknown to this version cannot enable restart.
++    }
++}
++
++bool LayerDepotUpdater::safe_to_restart() const
++{
++    if (m_app.mainframe == nullptr || m_app.is_closing() || m_app.plater() == nullptr
++        || m_app.plater()->is_background_process_slicing() || m_app.plater()->background_process().running()
++        || m_app.plater()->is_export_gcode_scheduled())
++        return false;
++    for (auto node = wxTopLevelWindows.GetFirst(); node; node = node->GetNext()) {
++        const auto *dialog = dynamic_cast<const wxDialog *>(node->GetData());
++        if (dialog != nullptr && dialog != m_dialog && dialog->IsModal())
++            return false;
++    }
++    return true;
++}
++
++bool LayerDepotUpdater::can_restart() const
++{
++    return m_state.phase == "ready" && !m_restart_requested && safe_to_restart();
++}
++
++void LayerDepotUpdater::request_restart()
++{
++    refresh_state();
++    if (m_state.phase != "ready" || m_restart_requested)
++        return;
++    if (!safe_to_restart()) {
++        MessageDialog(m_app.mainframe, _L("Finish slicing or close the print window before restarting to update."),
++                      _L("Layer Depot updates"), wxOK | wxICON_INFORMATION).ShowModal();
++        return;
++    }
++    m_restart_project.clear();
++    m_restart_requested = true;
++    // The normal close path retains Orca's project and preset save prompts and can be vetoed.
++    if (!m_app.mainframe->Close(false))
++        m_restart_requested = false;
++}
++
++void LayerDepotUpdater::remember_restart_project()
++{
++    Plater *plater = m_app.plater();
++    if (!m_restart_requested || plater == nullptr || plater->only_gcode_mode() || plater->using_exported_file())
++        return;
++    const fs::path project(plater->get_project_filename(".3mf").ToStdWstring());
++    std::error_code error;
++    if (project.is_absolute() && fs::is_regular_file(project, error))
++        m_restart_project = project;
++}
++
++void LayerDepotUpdater::finish_exit()
++{
++    m_timer.Stop();
++    if (!m_restart_requested)
++        return;
++    // The helper waits for this process to exit before it switches the active version.
++    std::wstring arguments = L"--restart-after " + std::to_wstring(GetCurrentProcessId());
++    if (!m_restart_project.empty())
++        arguments += L" \"" + m_restart_project.native() + L"\"";
++    if (HANDLE process = spawn_launcher(m_launcher, arguments))
++        CloseHandle(process);
++}
++
++void LayerDepotUpdater::announce_ready()
++{
++    if (!can_restart() || m_dialog != nullptr || m_announced_version == m_state.version)
++        return;
++    auto *notifications = m_app.notification_manager();
++    if (notifications == nullptr)
++        return;
++    m_announced_version = m_state.version;
++    const wxString message = format_wxstr(_L("Layer Depot %1% is ready to install."), from_u8(m_state.version));
++    notifications->push_notification(NotificationType::CustomNotification,
++        NotificationManager::NotificationLevel::ImportantNotificationLevel, into_u8(message), _u8L("Restart to update"),
++        [](wxEvtHandler *) {
++            // Defer closing until the current notification drawing event has returned.
++            wxGetApp().CallAfter([] { wxGetApp().restart_to_layer_depot_update(); });
++            return true;
++        });
++}
++
++void LayerDepotUpdater::refresh_dialog()
++{
++    if (m_dialog == nullptr)
++        return;
++    const auto &phase = m_state.phase;
++    const wxString version = from_u8(m_state.version);
++    wxString label;
++    int percent = -1;
++    if (phase == "ready") {
++        label = can_restart()
++            ? format_wxstr(_L("Layer Depot %1% is ready to install."), version)
++            : _L("The update is ready. Finish slicing or close the print window before restarting.");
++    } else if (phase == "downloading") {
++        label = format_wxstr(_L("Downloading Layer Depot %1%…"), version);
++        if (m_state.total != 0)
++            percent = static_cast<int>(100.0 * std::min(m_state.downloaded, m_state.total) / m_state.total);
++    } else if (phase == "verifying") {
++        label = _L("Verifying the update…");
++    } else if (phase == "staging") {
++        label = _L("Preparing the update…");
++    } else if (phase == "up-to-date" || phase == "applied") {
++        label = _L("Layer Depot is up to date.");
++    } else if (phase == "error") {
++        label = m_state.error.empty()
++            ? _L("Could not check for updates. Try again from the Help menu.")
++            : format_wxstr(_L("Could not check for updates. %1%"), from_u8(m_state.error.substr(0, 500)));
++    } else {
++        label = _L("Checking for updates…");
++    }
++    m_dialog->render(label, percent, can_restart());
++}
++
++void LayerDepotUpdater::on_timer(wxTimerEvent &)
++{
++    if (m_app.is_closing())
++        return;
++    refresh_state();
++    if (m_check_process != nullptr && WaitForSingleObject(m_check_process, 0) == WAIT_OBJECT_0) {
++        CloseHandle(m_check_process);
++        m_check_process = nullptr;
++        if (processing(m_state.phase))
++            m_state.phase = "error";
++    }
++    if (m_check_process == nullptr && m_state.phase != "ready" && Clock::now() >= m_next_check)
++        start_check();
++    announce_ready();
++    refresh_dialog();
++}
++
++} // namespace Slic3r::GUI
+diff --git a/src/slic3r/GUI/LayerDepotUpdater.hpp b/src/slic3r/GUI/LayerDepotUpdater.hpp
+new file mode 100644
+index 0000000000000000000000000000000000000000..92edc420b1e543295960c5efd0cbd10511431b6d
+--- /dev/null
++++ b/src/slic3r/GUI/LayerDepotUpdater.hpp
+@@ -0,0 +1,59 @@
++#pragma once
++
++#include <chrono>
++#include <cstdint>
++#include <filesystem>
++#include <string>
++
++#include <wx/event.h>
++#include <wx/timer.h>
++
++namespace Slic3r::GUI {
++
++class GUI_App;
++class LayerDepotUpdateDialog;
++
++class LayerDepotUpdater final : public wxEvtHandler
++{
++public:
++    explicit LayerDepotUpdater(GUI_App &app);
++    ~LayerDepotUpdater() override;
++
++    void check(bool manual);
++    bool can_restart() const;
++    void request_restart();
++    void remember_restart_project();
++    void finish_exit();
++
++private:
++    struct State {
++        std::string phase;
++        std::string version;
++        std::string error;
++        std::uint64_t downloaded = 0;
++        std::uint64_t total = 0;
++    };
++
++    bool safe_to_restart() const;
++    void start_check();
++    void refresh_state();
++    void announce_ready();
++    void refresh_dialog();
++    void on_timer(wxTimerEvent &event);
++
++    GUI_App &m_app;
++    wxTimer m_timer;
++    std::filesystem::path m_launcher;
++    std::filesystem::path m_state_path;
++    std::filesystem::path m_restart_project;
++    std::filesystem::file_time_type m_last_state_write = std::filesystem::file_time_type::min();
++    std::string m_current_version;
++    State m_state;
++    std::string m_announced_version;
++    std::chrono::steady_clock::time_point m_next_check;
++    void *m_check_process = nullptr;
++    LayerDepotUpdateDialog *m_dialog = nullptr;
++    bool m_restart_requested = false;
++};
++
++} // namespace Slic3r::GUI
+diff --git a/src/slic3r/GUI/MainFrame.cpp b/src/slic3r/GUI/MainFrame.cpp
+index 7208bc673933b93658ce59269f0a5b052ac199f1..8b1e9328a882aa54340f3d81f877ab1efc32516c 100644
+--- a/src/slic3r/GUI/MainFrame.cpp
++++ b/src/slic3r/GUI/MainFrame.cpp
+@@ -68,6 +68,7 @@
+ #include <wx/debug.h>
+ #include <wx/toplevel.h>
+ #include <wx/utils.h>
++#include <wx/weakref.h>
+ 
+ #include <boost/algorithm/string/predicate.hpp>
+ #include <boost/log/trivial.hpp>
+@@ -735,6 +736,9 @@ DPIFrame(NULL, wxID_ANY, "", wxDefaultPosition, wxDefaultSize, BORDERLESS_FRAME_
+         //}
+     #endif
+ 
++#ifdef _WIN32
++        wxGetApp().remember_layer_depot_restart_project();
++#endif
+         MarkdownTip::ExitTip();
+         // Prevent queued selection/UI refresh work from running as normal during reset.
+         wxGetApp().set_closing(true);
+@@ -1246,6 +1250,35 @@ void MainFrame::update_layout()
+         }
+ #endif
+         m_tabpanel->InsertPage(prepare_pos, TAB_ID_PREPARE, m_plater, _L("Prepare"), "tab_3d_active");
++        if (wxGetApp().is_editor()) {
++            const wxString workspace_arrow = wxS("  \u25BE");
++            m_tabpanel->SetPageText(prepare_pos, _L("Prepare") + workspace_arrow);
++            m_tabpanel->GetBtnsListCtrl()->SetPageMenu(prepare_pos, [this, workspace_arrow](wxWindow& button) {
++                const wxWeakRef<MainFrame> frame(this);
++                const GLCanvas3D* canvas = m_plater->get_view3D_canvas3D();
++                if (!canvas)
++                    return false;
++
++                wxMenu workspaces;
++                wxMenuItem* prepare = workspaces.AppendRadioItem(wxID_ANY, _L("Prepare"));
++                wxMenuItem* design = workspaces.AppendRadioItem(wxID_ANY, _L("Design"));
++                (canvas->is_design_placeholder_shown() ? design : prepare)->Check();
++                const int selection = button.GetPopupMenuSelectionFromUser(workspaces, wxPoint(0, button.GetClientSize().y));
++                if (!frame || (selection != prepare->GetId() && selection != design->GetId()))
++                    return false;
++
++                const int page = m_tabpanel->FindPageByName(TAB_ID_PREPARE);
++                GLCanvas3D* prepare_canvas = m_plater->get_view3D_canvas3D();
++                if (page == wxNOT_FOUND || !prepare_canvas)
++                    return false;
++
++                const bool show_design = selection == design->GetId();
++                prepare_canvas->show_design_placeholder(show_design);
++                m_tabpanel->SetPageText(page, (show_design ? _L("Design") : _L("Prepare")) + workspace_arrow);
++                fit_tab_labels();
++                return true;
++            });
++        }
+         m_tabpanel->InsertPage(prepare_pos + 1, TAB_ID_PREVIEW, m_plater, _L("Preview"), "tab_preview_active");
+         m_main_sizer->Add(m_tabpanel, 1, wxEXPAND | wxTOP, 0);
+ 
+@@ -2198,6 +2231,7 @@ const char* print_select_type_key(MainFrame::PrintSelectType type)
+     case MainFrame::eSendToPrinter:       return "send_to_printer";
+     case MainFrame::eSendToPrinterAll:    return "send_to_printer_all";
+     case MainFrame::ePrintMultiMachine:   return "print_multi_machine";
++    case MainFrame::eStreamToPrinter:     return "stream_to_printer";
+     case MainFrame::eUploadGcode:         break; // Orca: no dropdown entry, never selectable
+     }
+     return "";
+@@ -2216,6 +2250,7 @@ wxString print_select_type_label(MainFrame::PrintSelectType type)
+     case MainFrame::eSendToPrinter:       return _L("Send");
+     case MainFrame::eSendToPrinterAll:    return _L("Send all");
+     case MainFrame::ePrintMultiMachine:   return _L("Send to Multi-device");
++    case MainFrame::eStreamToPrinter:     return _L("Stream to Printer");
+     case MainFrame::eUploadGcode:         break; // Orca: no dropdown entry, never selectable
+     }
+     return _L("Print plate");
+@@ -2228,6 +2263,11 @@ std::vector<MainFrame::PrintSelectType> MainFrame::available_print_actions() con
+     const auto preset_bundle      = wxGetApp().preset_bundle;
+     const bool use_printer_agents = wxGetApp().app_config->get_bool("use_printer_agents");
+ 
++#ifdef _WIN32
++    if (Plater::supports_stream_to_printer())
++        actions.push_back(eStreamToPrinter);
++#endif
++
+     if (preset_bundle && !preset_bundle->is_bbl_vendor() && !use_printer_agents) {
+         // ThirdParty actions
+         actions.push_back(eSendGcode);
+@@ -2418,6 +2458,12 @@ wxBoxSizer* MainFrame::create_side_tools()
+ 
+     m_print_btn->Bind(wxEVT_BUTTON, [this](wxCommandEvent& event)
+         {
++#ifdef _WIN32
++            if (m_print_select == eStreamToPrinter) {
++                m_plater->CallAfter([plater = m_plater] { plater->stream_to_printer(); });
++                return;
++            }
++#endif
+             //this->m_plater->select_view_3D("Preview");
+             if (m_print_select == ePrintAll || m_print_select == ePrintPlate || m_print_select == ePrintMultiMachine)
+             {
+@@ -2591,6 +2637,12 @@ bool MainFrame::get_enable_print_status()
+         }
+         enable = enable && !is_all_plates;
+     }
++#ifdef _WIN32
++    else if (m_print_select == eStreamToPrinter)
++    {
++        enable = m_plater->can_stream_to_printer();
++    }
++#endif
+     else if (m_print_select == eExportGcode)
+     {
+         if (!current_plate->is_slice_result_valid())
+@@ -2954,6 +3006,11 @@ wxMenu* MainFrame::generate_help_menu()
+         }, "", nullptr, []() {
+             return true;
+         });
++#ifdef _WIN32
++    append_menu_item(helpMenu, wxID_ANY, _L("Restart to update"), _L("Restart to install the downloaded Layer Depot update"),
++        [](wxCommandEvent &) { wxGetApp().restart_to_layer_depot_update(); },
++        "", nullptr, [] { return wxGetApp().can_restart_to_layer_depot_update(); });
++#endif
+ 
+     // About
+ #ifndef __APPLE__
+diff --git a/src/slic3r/GUI/MainFrame.hpp b/src/slic3r/GUI/MainFrame.hpp
+index d4ca99a5a2b6331baf6fabbb1bac082d99af60a6..a2d3dc8608511ad98b2909bc051146ee18437cbf 100644
+--- a/src/slic3r/GUI/MainFrame.hpp
++++ b/src/slic3r/GUI/MainFrame.hpp
+@@ -362,7 +362,8 @@ public:
+         eSendToPrinterAll    = 6,
+         eUploadGcode         = 7,
+         eExportAllSlicedFile = 8,
+-        ePrintMultiMachine   = 9
++        ePrintMultiMachine   = 9,
++        eStreamToPrinter     = 10
+     };
+ 
+     void update_layout();
+diff --git a/src/slic3r/GUI/Notebook.cpp b/src/slic3r/GUI/Notebook.cpp
+index bc713225585292fe433fb078cd0dded128dca58e..296d2743a5acf5320925e7d10fe0930b9b315f24 100644
+--- a/src/slic3r/GUI/Notebook.cpp
++++ b/src/slic3r/GUI/Notebook.cpp
+@@ -11,6 +11,7 @@
+ #include <wx/bookctrl.h>
+ #include <cmath>
+ #include <cstddef>
++#include <functional>
+ #include <utility>
+ #include <string>
+ #include <algorithm>
+@@ -20,6 +21,7 @@
+ #include <wx/event.h>
+ #include <wx/gdicmn.h>
+ #include <wx/sizer.h>
++#include <wx/weakref.h>
+ #include <wx/window.h>
+ 
+ wxDEFINE_EVENT(wxCUSTOMEVT_NOTEBOOK_SEL_CHANGED, wxCommandEvent);
+@@ -196,16 +198,8 @@ bool ButtonsListCtrl::InsertPage(size_t n, const wxString &text, bool bSelect /*
+     StateColor text_color = StateColor(
+         std::pair{wxColour(254,254, 254), (int) StateColor::Normal});
+     btn->SetTextColor(text_color);
+-    btn->Bind(wxEVT_BUTTON, [this, btn](wxCommandEvent& event) {
+-        if (auto it = std::find(m_pageButtons.begin(), m_pageButtons.end(), btn); it != m_pageButtons.end()) {
+-            auto sel = it - m_pageButtons.begin();
+-            //do it later
+-            //SetSelection(sel);
+-            
+-            wxCommandEvent evt = wxCommandEvent(wxCUSTOMEVT_NOTEBOOK_SEL_CHANGED);
+-            evt.SetId(sel);
+-            wxPostEvent(this->GetParent(), evt);
+-        }
++    btn->Bind(wxEVT_BUTTON, [this, btn](wxCommandEvent&) {
++        request_page_selection(btn);
+     });
+     Slic3r::GUI::wxGetApp().UpdateDarkUI(btn);
+     m_pageButtons.insert(m_pageButtons.begin() + n, btn);
+@@ -217,6 +211,33 @@ bool ButtonsListCtrl::InsertPage(size_t n, const wxString &text, bool bSelect /*
+     return true;
+ }
+ 
++void ButtonsListCtrl::request_page_selection(Button* button)
++{
++    const auto it = std::find(m_pageButtons.begin(), m_pageButtons.end(), button);
++    if (it == m_pageButtons.end())
++        return;
++
++    wxCommandEvent event(wxCUSTOMEVT_NOTEBOOK_SEL_CHANGED);
++    event.SetId(static_cast<int>(it - m_pageButtons.begin()));
++    wxPostEvent(GetParent(), event);
++}
++
++void ButtonsListCtrl::SetPageMenu(size_t n, std::function<bool(wxWindow&)> show_menu)
++{
++    if (n >= m_pageButtons.size())
++        return;
++
++    Button* button = m_pageButtons[n];
++    button->Bind(wxEVT_BUTTON, [this, button, show_menu = std::move(show_menu)](wxCommandEvent&) {
++        // Consume the ordinary click. Selection follows only a confirmed menu choice.
++        button->CallAfter([this, button, show_menu] {
++            const wxWeakRef<ButtonsListCtrl> control(this);
++            if (button->IsShownOnScreen() && show_menu(*button) && control)
++                request_page_selection(button);
++        });
++    });
++}
++
+ void ButtonsListCtrl::RemovePage(size_t n)
+ {
+     if (n >= m_pageButtons.size())
+diff --git a/src/slic3r/GUI/Notebook.hpp b/src/slic3r/GUI/Notebook.hpp
+index c301b06cfe3949ff8f62af37414d461d8ca1a807..83db5b8a015fa6fb49bced17ecab4986053fe4fe 100644
+--- a/src/slic3r/GUI/Notebook.hpp
++++ b/src/slic3r/GUI/Notebook.hpp
+@@ -4,6 +4,7 @@
+ //#ifdef _WIN32
+ 
+ #include <cstddef>
++#include <functional>
+ #include <initializer_list>
+ #include <string>
+ #include <vector>
+@@ -42,6 +43,7 @@ public:
+     bool InsertPage(size_t n, const wxString &text, bool bSelect = false, const std::string &bmp_name = "", const wxBitmap &bmp = wxNullBitmap);
+     void RemovePage(size_t n);
+     bool SetPageImage(size_t n, const std::string& bmp_name) const;
++    void SetPageMenu(size_t n, std::function<bool(wxWindow&)> show_menu);
+     void SetPageText(size_t n, const wxString& strText);
+     void SetCompact(size_t n, bool compact); // ORCA
+     wxString GetPageText(size_t n) const;
+@@ -60,6 +62,8 @@ public:
+     wxWindow* GetOverflowButton() const { return m_overflow_button; }
+ 
+ private:
++    void request_page_selection(Button* button);
++
+     wxFlexGridSizer*                m_buttons_sizer;
+     wxBoxSizer*                     m_sizer;
+     // BBS: use Button
+diff --git a/src/slic3r/GUI/Plater.cpp b/src/slic3r/GUI/Plater.cpp
+index 0b67d1aa3e63ed5a853eca01f114ea0a068fa4cb..ec439d715ee191998551b95cc7f6287b6ee30a8d 100644
+--- a/src/slic3r/GUI/Plater.cpp
++++ b/src/slic3r/GUI/Plater.cpp
+@@ -291,6 +291,11 @@
+ 
+ #include "PhysicalPrinterDialog.hpp"
+ #include "PrintHostDialogs.hpp"
++#ifdef _WIN32
++#include "LayerDepotStreamDialog.hpp"
++#include <filesystem>
++#include <wx/filename.h>
++#endif
+ #include "PlateSettingsDialog.hpp"
+ #include "DailyTips.hpp"
+ #include "CreatePresetsDialog.hpp"
+@@ -7241,6 +7246,9 @@ struct Plater::priv
+     bool m_ignore_event{false};
+     bool m_slice_all{false};
+     bool m_is_slicing {false};
++#ifdef _WIN32
++    bool m_stream_dialog_open{false};
++#endif
+     // Missing-plugin set signatures (sorted full refs joined by '\n'), one per notification. They
+     // gate plugin-load re-validation and avoid needlessly recreating the notification when the set
+     // is unchanged. Whether missing plugins block slicing is derived directly from PluginResolver
+@@ -19617,6 +19625,79 @@ void Plater::send_to_printer(bool isall)
+     p->on_action_send_to_printer(isall);
+ }
+ 
++#ifdef _WIN32
++bool Plater::supports_stream_to_printer()
++{
++    const auto* preset_bundle = wxGetApp().preset_bundle;
++    if (preset_bundle == nullptr)
++        return false;
++    const auto* printer_model = preset_bundle->printers.get_edited_preset().config.option<ConfigOptionString>("printer_model");
++    if (printer_model == nullptr)
++        return false;
++    const auto& model = printer_model->value;
++    return model == "Prusa MINI" || model == "Prusa MINI+" || model == "Prusa MINI IS"
++        || model == "Original Prusa MINI" || model == "Original Prusa MINI+";
++}
++
++bool Plater::can_stream_to_printer()
++{
++    if (!supports_stream_to_printer() || printer_technology() != ptFFF || m_only_gcode || m_exported_file
++        || p->m_stream_dialog_open || p->background_process.running() || p->m_is_slicing
++        || p->background_process.is_export_scheduled() || get_preview_canvas3D()->is_all_plates_selected())
++        return false;
++
++    const PartPlate* plate = p->partplate_list.get_curr_plate();
++    return plate->is_slice_result_ready_for_print()
++        && p->process_completed_with_error != p->partplate_list.get_curr_plate_index();
++}
++
++void Plater::stream_to_printer()
++{
++    if (!can_stream_to_printer())
++        return;
++
++    // Apply recent model and preset edits before accessing the existing slice.
++    apply_background_progress();
++    if (!can_stream_to_printer()) {
++        show_error(this, _L("Slice the selected plate again before streaming."));
++        return;
++    }
++
++    p->m_stream_dialog_open = true;
++    ScopeGuard reset_dialog_open([this] { p->m_stream_dialog_open = false; });
++    const wxString temp_name = wxFileName::CreateTempFileName("layer-depot-stream-");
++    if (temp_name.empty()) {
++        show_error(this, _L("Could not create a temporary G-code file."));
++        return;
++    }
++    const fs::path snapshot = into_path(temp_name);
++    ScopeGuard remove_snapshot([&snapshot] {
++        boost::system::error_code error;
++        fs::remove(snapshot, error);
++    });
++
++    try {
++        PartPlate* plate = p->partplate_list.get_curr_plate();
++        const fs::path sliced_gcode(plate->get_tmp_gcode_path());
++        {
++            wxBusyCursor busy;
++            if (!fs::is_regular_file(sliced_gcode) || fs::file_size(sliced_gcode) == 0) {
++                show_error(this, _L("The selected plate's G-code is unavailable. Slice it again before streaming."));
++                return;
++            }
++            // Keep the queued job independent of any subsequent background slicing.
++            fs::copy_file(sliced_gcode, snapshot, fs::copy_options::overwrite_existing);
++        }
++        const wxString name = get_export_gcode_filename(".gcode", true);
++        LayerDepotStreamDialog dialog(this, std::filesystem::path(snapshot.native()), name);
++        dialog.ShowModal();
++    } catch (const std::exception& error) {
++        BOOST_LOG_TRIVIAL(error) << "Preparing the selected plate for streaming failed: " << error.what();
++        show_error(this, _L("Could not prepare the selected plate for streaming."));
++    }
++}
++#endif
++
+ //BBS export gcode 3mf to file
+ void Plater::export_gcode_3mf(bool export_all)
+ {
+diff --git a/src/slic3r/GUI/Plater.hpp b/src/slic3r/GUI/Plater.hpp
+index 1b066b964d47f0405cad83d3f2d7469dbb3b8562..3d69d5ac7c3b0b679a21d12d692db0147cd657b0 100644
+--- a/src/slic3r/GUI/Plater.hpp
++++ b/src/slic3r/GUI/Plater.hpp
+@@ -626,6 +626,11 @@ public:
+      * -2: send all gcode to target machine */
+     int send_gcode(int plate_idx = -1, Export3mfProgressFn proFn = nullptr);
+     void send_gcode_legacy(int plate_idx = -1, Export3mfProgressFn proFn = nullptr);
++#ifdef _WIN32
++    static bool supports_stream_to_printer();
++    bool can_stream_to_printer();
++    void stream_to_printer();
++#endif
+     int export_config_3mf(int plate_idx = -1, Export3mfProgressFn proFn = nullptr);
+     //BBS jump to nonitor after print job finished
+     void send_calibration_job_finished(wxCommandEvent &evt);
+diff --git a/src/slic3r/Utils/Serial.cpp b/src/slic3r/Utils/Serial.cpp
+index b1bede2cbe2dc5979f16e0afd4828ed4774492df..34e3380386643f8126b65779486acc8b243a7728 100644
+--- a/src/slic3r/Utils/Serial.cpp
++++ b/src/slic3r/Utils/Serial.cpp
+@@ -21,6 +21,7 @@
+ #include <thread>
+ #include <fstream>
+ #include <exception>
++#include <memory>
+ #include <stdexcept>
+ 
+ #include <boost/algorithm/string/predicate.hpp>
+@@ -126,22 +127,23 @@ std::vector<SerialPortInfo> scan_serial_ports_extended()
+ 	// Get the tree containing the info for the ports.
+ 	HDEVINFO hDeviceInfo = SetupDiGetClassDevs(&GUID_DEVCLASS_PORTS, 0, nullptr, DIGCF_PRESENT);
+ 	if (hDeviceInfo != INVALID_HANDLE_VALUE) {
++		const std::unique_ptr<void, decltype(&SetupDiDestroyDeviceInfoList)> device_list(hDeviceInfo, &SetupDiDestroyDeviceInfoList);
+ 		// Iterate over all the devices in the tree.
+ 		for (int nDevice = 0; SetupDiEnumDeviceInfo(hDeviceInfo, nDevice, &devInfoData); ++ nDevice) {
+ 			SerialPortInfo port_info;
+ 			// Get the registry key which stores the ports settings.
+ 			HKEY hDeviceKey = SetupDiOpenDevRegKey(hDeviceInfo, &devInfoData, DICS_FLAG_GLOBAL, 0, DIREG_DEV, KEY_QUERY_VALUE);
+-			if (hDeviceKey) {
++			if (hDeviceKey != INVALID_HANDLE_VALUE) {
+ 				// Read in the name of the port.
+-				wchar_t pszPortName[4096];
++				wchar_t pszPortName[4096]{};
+ 				DWORD dwSize = sizeof(pszPortName);
+ 				DWORD dwType = 0;
+ 				if (RegQueryValueEx(hDeviceKey, L"PortName", NULL, &dwType, (LPBYTE)pszPortName, &dwSize) == ERROR_SUCCESS)
+ 					port_info.port = boost::nowide::narrow(pszPortName);
+ 				RegCloseKey(hDeviceKey);
+-				if (port_info.port.empty())
+-					continue;
+ 			}
++			if (port_info.port.empty())
++				continue;
+ 
+ 			// Find the size required to hold the device info.
+ 			DWORD regDataType;
+@@ -156,8 +158,7 @@ std::vector<SerialPortInfo> scan_serial_ports_extended()
+ 			// Find the size required to hold the friendly name.
+ 			reqSize = 0;
+ 			SetupDiGetDeviceRegistryProperty(hDeviceInfo, &devInfoData, SPDRP_FRIENDLYNAME, nullptr, nullptr, 0, &reqSize);
+-			std::vector<wchar_t> friendly_name;
+-			friendly_name.reserve(reqSize > 1 ? reqSize : 1);
++			std::vector<wchar_t> friendly_name(reqSize / sizeof(wchar_t) + 1);
+ 			// Now store it in a buffer.
+ 			if (! SetupDiGetDeviceRegistryProperty(hDeviceInfo, &devInfoData, SPDRP_FRIENDLYNAME, nullptr, (BYTE*)friendly_name.data(), reqSize, nullptr)) {
+ 				port_info.friendly_name = port_info.port;

@@ -7,6 +7,10 @@ on:
         description: Build and cache the Windows x64 dependencies
         type: boolean
         default: false
+      publish_preview:
+        description: Publish the tested native ZIP as a GitHub preview release
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -16,16 +20,26 @@ concurrency:
   cancel-in-progress: false
 
 env:
+  LAYER_DEPOT_NATIVE_VERSION: '0.3.0'
   ORCA_TAG: v2.5.3
   ORCA_COMMIT: 40c05129f566f3aef354ef4f9a6b3761fc678365
   ORCA_CMAKE: '4.3.0'
   ORCA_NINJA: '1.13.2'
+  ORCA_SMOKE_PROFILE: '.orca-native-src/resources/profiles/Prusa/machine/Prusa MINI 0.4 nozzle.json'
 
 jobs:
   package:
     runs-on: windows-latest
     timeout-minutes: 230
+    outputs:
+      version: ${{ steps.bundle.outputs.version }}
+      archive_name: ${{ steps.bundle.outputs.archive_name }}
+      archive_sha256: ${{ steps.bundle.outputs.archive_sha256 }}
     steps:
+      - name: Validate the preview options
+        if: ${{ inputs.dependencies_only && inputs.publish_preview }}
+        shell: pwsh
+        run: throw "Publishing a native preview requires the full Windows build and smoke tests."
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
@@ -52,6 +66,15 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "The patch does not apply to the pinned OrcaSlicer source." }
           git -C .orca-native-src apply --index $patch
           if ($LASTEXITCODE -ne 0) { throw "Could not apply the Layer Depot patch." }
+      - uses: actions/setup-go@v6
+        if: ${{ !inputs.dependencies_only }}
+        with:
+          go-version: '1.27.5'
+          cache: false
+      - name: Test the native launcher and updater
+        if: ${{ !inputs.dependencies_only }}
+        working-directory: native/launcher
+        run: go test ./...
       - uses: lukka/get-cmake@a1a8216777d3cbbf5602c73b9ddd3e98257ecdc4
         with:
           cmakeVersion: ${{ env.ORCA_CMAKE }}
@@ -86,7 +109,8 @@ jobs:
         working-directory: .orca-native-src
         shell: pwsh
         run: |
-          ./build_win.bat -d --arch x64 --deps-dir "deps/build" -l -x
+          $dependencies = (Join-Path $PWD "deps/build").Replace('\', '/')
+          ./build_win.bat -d --arch x64 --deps-dir $dependencies -l -x
           if ($LASTEXITCODE -ne 0) { throw "The OrcaSlicer dependency build failed." }
           if (!(Test-Path "deps/build/OrcaSlicer_dep/usr/local" -PathType Container)) {
             throw "The dependency build did not produce the expected install prefix."
@@ -112,7 +136,8 @@ jobs:
         env:
           COMPILER_CACHE: ${{ steps.ccache.outcome == 'success' && 'ccache' || '' }}
         run: |
-          $flags = @("-s", "--tests", "-i", "--arch", "x64", "--build-dir", "build", "--deps-dir", "deps/build", "-l", "-x")
+          $dependencies = (Join-Path $PWD "deps/build").Replace('\', '/')
+          $flags = @("-s", "--tests", "-i", "--arch", "x64", "--build-dir", "build", "--deps-dir", $dependencies, "-l", "-x")
           if ($env:COMPILER_CACHE -and (Get-Command ccache -ErrorAction SilentlyContinue)) {
             $flags += @("--cache", $env:COMPILER_CACHE)
           }
@@ -148,23 +173,170 @@ jobs:
           } finally {
             Get-Content $stdout, $stderr -ErrorAction SilentlyContinue | Select-Object -Last 25
           }
+      - name: Verify the native OrcaSlicer window opens
+        if: ${{ !inputs.dependencies_only }}
+        shell: pwsh
+        run: ./native/windows-smoke.ps1 -Executable .orca-native-src/build/OrcaSlicer/orca-slicer.exe -ProfilePreset $env:ORCA_SMOKE_PROFILE -TimeoutSeconds 90
       - name: Include the source patch and build provenance
         if: ${{ !inputs.dependencies_only }}
         shell: pwsh
         run: |
           $appDirectory = (Resolve-Path ".orca-native-src/build/OrcaSlicer").Path
           Copy-Item "native/orca-layer-depot.patch" (Join-Path $appDirectory "Layer-Depot-Native.patch")
+          Copy-Item "native/README.md" (Join-Path $appDirectory "Layer-Depot-Native-README.md")
           @(
-            "Layer Depot native preview (Windows x64)"
+            "Layer Depot native preview $env:LAYER_DEPOT_NATIVE_VERSION (Windows x64)"
             "OrcaSlicer source: https://github.com/OrcaSlicer/OrcaSlicer/tree/$env:ORCA_COMMIT"
             "OrcaSlicer source archive: https://github.com/OrcaSlicer/OrcaSlicer/archive/$env:ORCA_COMMIT.tar.gz"
             "Layer Depot sources and build recipe: https://github.com/$env:GITHUB_REPOSITORY/tree/$env:GITHUB_SHA/native"
             "Apply Layer-Depot-Native.patch to OrcaSlicer $env:ORCA_TAG to obtain this build's source."
           ) | Set-Content (Join-Path $appDirectory "Layer-Depot-Native-Build.txt")
+      - name: Package and validate the versioned native ZIP
+        id: bundle
+        if: ${{ !inputs.dependencies_only }}
+        shell: pwsh
+        env:
+          GOOS: windows
+          GOARCH: amd64
+          CGO_ENABLED: '0'
+        run: |
+          $version = $env:LAYER_DEPOT_NATIVE_VERSION
+          if ($version -cnotmatch '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$') {
+            throw "The native preview version must be a stable major.minor.patch."
+          }
+          $archiveName = "Layer-Depot-Native-$version-Windows-x64.zip"
+          $archive = Join-Path $env:RUNNER_TEMP $archiveName
+          $staging = Join-Path $env:RUNNER_TEMP "layer-depot-native-package"
+          $verification = Join-Path $env:RUNNER_TEMP "layer-depot-native-extracted-archive"
+          $versionDirectory = Join-Path $staging "versions/$version"
+          $appDirectory = (Resolve-Path ".orca-native-src/build/OrcaSlicer").Path
+          $null = New-Item -ItemType Directory -Path (Split-Path $versionDirectory)
+          Copy-Item -LiteralPath $appDirectory -Destination $versionDirectory -Recurse
+
+          Push-Location "native/launcher"
+          try {
+            go build -trimpath -buildvcs=false -ldflags "-s -w -H=windowsgui" -o (Join-Path $staging "Layer Depot.exe") .
+            if ($LASTEXITCODE -ne 0) { throw "The native Windows launcher build failed." }
+          } finally {
+            Pop-Location
+          }
+
+          $sevenZip = "C:/Program Files/7-Zip/7z.exe"
+          Push-Location $staging
+          try {
+            & $sevenZip a -tzip -mx=1 $archive "Layer Depot.exe" "versions"
+            if ($LASTEXITCODE -ne 0) { throw "Could not archive the native preview." }
+          } finally {
+            Pop-Location
+          }
+          & $sevenZip t $archive
+          if ($LASTEXITCODE -ne 0) { throw "The native ZIP failed its integrity check." }
+          & $sevenZip x "-o$verification" $archive
+          if ($LASTEXITCODE -ne 0) { throw "Could not extract the native ZIP for the launch test." }
+
+          $rootNames = @(Get-ChildItem -LiteralPath $verification -Force | ForEach-Object Name | Sort-Object)
+          if (($rootNames -join "|") -cne "Layer Depot.exe|versions") {
+            throw "The native ZIP root must contain Layer Depot.exe and versions/."
+          }
+          $versions = @(Get-ChildItem -LiteralPath (Join-Path $verification "versions") -Force)
+          if ($versions.Count -ne 1 -or !$versions[0].PSIsContainer -or $versions[0].Name -cne $version) {
+            throw "The native ZIP must contain exactly versions/$version/."
+          }
+          $install = Join-Path $verification "versions/$version"
+          foreach ($file in @("orca-slicer.exe", "OrcaSlicer.dll", "LICENSE.txt", "Layer-Depot-Native.patch", "Layer-Depot-Native-Build.txt", "Layer-Depot-Native-README.md")) {
+            if (!(Test-Path -LiteralPath (Join-Path $install $file) -PathType Leaf)) {
+              throw "The native ZIP is missing versions/$version/$file."
+            }
+          }
+          if (!(Test-Path -LiteralPath (Join-Path $install "resources") -PathType Container)) {
+            throw "The native ZIP is missing the OrcaSlicer resources."
+          }
+          $hash = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
+          "version=$version" >> $env:GITHUB_OUTPUT
+          "archive_name=$archiveName" >> $env:GITHUB_OUTPUT
+          "archive_path=$archive" >> $env:GITHUB_OUTPUT
+          "archive_sha256=$hash" >> $env:GITHUB_OUTPUT
+          "verification_path=$verification" >> $env:GITHUB_OUTPUT
+      - name: Verify the native updater can stage the exact release ZIP
+        if: ${{ !inputs.dependencies_only }}
+        working-directory: native/launcher
+        env:
+          LAYER_DEPOT_TEST_ARCHIVE: ${{ steps.bundle.outputs.archive_path }}
+          LAYER_DEPOT_TEST_VERSION: ${{ steps.bundle.outputs.version }}
+        run: go test -run '^TestReleaseArchiveFixture$' -count=1
+      - name: Verify the exact ZIP launcher opens its versioned Orca window
+        if: ${{ !inputs.dependencies_only }}
+        shell: pwsh
+        env:
+          NATIVE_BUNDLE: ${{ steps.bundle.outputs.verification_path }}
+        run: |
+          $launcher = Join-Path $env:NATIVE_BUNDLE "Layer Depot.exe"
+          $executable = Join-Path $env:NATIVE_BUNDLE "versions/$env:LAYER_DEPOT_NATIVE_VERSION/orca-slicer.exe"
+          ./native/windows-smoke.ps1 -Launcher $launcher -Executable $executable -ProfilePreset $env:ORCA_SMOKE_PROFILE -TimeoutSeconds 90
       - uses: actions/upload-artifact@v4
         if: ${{ !inputs.dependencies_only }}
         with:
-          name: Layer-Depot-Native-Orca-v2.5.3-Windows-x64
-          path: .orca-native-src/build/OrcaSlicer/
+          name: Layer-Depot-Native-Windows-x64
+          path: ${{ steps.bundle.outputs.archive_path }}
           if-no-files-found: error
+          compression-level: 0
           retention-days: 14
+
+  publish:
+    if: ${{ inputs.publish_preview && !inputs.dependencies_only }}
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Layer-Depot-Native-Windows-x64
+          path: release
+      - name: Publish the verified native preview ZIP
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NATIVE_VERSION: ${{ needs.package.outputs.version }}
+          ARCHIVE_NAME: ${{ needs.package.outputs.archive_name }}
+          ARCHIVE_SHA256: ${{ needs.package.outputs.archive_sha256 }}
+        run: |
+          set -euo pipefail
+          tag="native-v$NATIVE_VERSION"
+          archive="release/$ARCHIVE_NAME"
+          if [[ "$ARCHIVE_NAME" != "Layer-Depot-Native-$NATIVE_VERSION-Windows-x64.zip" || ! -s "$archive" ]]; then
+            echo "The exact tested native ZIP is missing." >&2
+            exit 1
+          fi
+          printf '%s  %s\n' "$ARCHIVE_SHA256" "$archive" | sha256sum --check --strict
+
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" >/dev/null 2>&1; then
+            commit=$(gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq '.sha')
+            if [[ "$commit" != "$GITHUB_SHA" ]]; then
+              echo "The native preview tag already points to another commit." >&2
+              exit 1
+            fi
+          else
+            gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/tags/$tag" -f "sha=$GITHUB_SHA" >/dev/null
+          fi
+
+          if draft=$(gh release view "$tag" --json isDraft --jq '.isDraft' --repo "$GITHUB_REPOSITORY" 2>/dev/null); then
+            if [[ "$draft" != true ]]; then
+              echo "The native preview is already published." >&2
+              exit 1
+            fi
+          else
+            notes=$(mktemp)
+            cat > "$notes" <<EOF
+          Windows x64 preview based on OrcaSlicer $ORCA_TAG. Extract the ZIP and open **Layer Depot.exe**.
+
+          - Slice with a Prusa MINI-family preset and choose **Print → Stream to Printer**. Windows 10 and 11 use their built-in USB Serial Device driver. The connection dialog checks when Windows sees a MINI+ without a COM port.
+          - Choose **Android Buddy** in the stream dialog to send a job to a paired phone connected to the printer over USB.
+          - Switch between **Prepare** and the **Design** preview from the Prepare tab. Design shows an **In Development** overlay.
+          - Layer Depot stages updates in the background and offers **Restart to update** when ready.
+          EOF
+            gh release create "$tag" --verify-tag --draft --prerelease --latest=false --title "Layer Depot Native $NATIVE_VERSION Preview" \
+              --notes-file "$notes" --repo "$GITHUB_REPOSITORY"
+          fi
+          gh release upload "$tag" "$archive" --clobber --repo "$GITHUB_REPOSITORY"
+          gh release edit "$tag" --draft=false --prerelease --latest=false --repo "$GITHUB_REPOSITORY"

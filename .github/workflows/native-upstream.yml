@@ -1,0 +1,54 @@
+name: Check the native patch against stable OrcaSlicer
+
+on:
+  schedule:
+    - cron: '41 7 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compatibility:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Resolve the newest stable OrcaSlicer release
+        id: upstream
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag=$(gh api repos/OrcaSlicer/OrcaSlicer/releases/latest --jq 'select(.draft == false and .prerelease == false) | .tag_name')
+          if [[ ! "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Expected a stable OrcaSlicer version tag." >&2
+            exit 1
+          fi
+          sha=$(gh api "repos/OrcaSlicer/OrcaSlicer/commits/$tag" --jq '.sha')
+          if [[ ! "$sha" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "OrcaSlicer did not return a commit for $tag." >&2
+            exit 1
+          fi
+          printf 'tag=%s\nsha=%s\n' "$tag" "$sha" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v6
+        with:
+          repository: OrcaSlicer/OrcaSlicer
+          ref: ${{ steps.upstream.outputs.sha }}
+          path: .orca-upstream
+          persist-credentials: false
+      - name: Check that the native changes still apply
+        env:
+          ORCA_TAG: ${{ steps.upstream.outputs.tag }}
+        run: |
+          git -C .orca-upstream apply --index --check "$GITHUB_WORKSPACE/native/orca-layer-depot.patch"
+          printf 'The native patch applies to OrcaSlicer %s.\n' "$ORCA_TAG" >> "$GITHUB_STEP_SUMMARY"
+      - name: Exercise the MINI serial protocol with a simulated printer
+        run: |
+          git -C .orca-upstream apply --index "$GITHUB_WORKSPACE/native/orca-layer-depot.patch"
+          fixture_dir=$(mktemp -d)
+          gui=.orca-upstream/src/slic3r/GUI
+          g++ -std=c++17 -Wall -Wextra -Wpedantic -Werror -pthread -I "$gui" \
+            native/tests/mini-protocol.cpp "$gui/LayerDepotMiniSerial.cpp" -o "$fixture_dir/mini-protocol"
+          "$fixture_dir/mini-protocol" "$fixture_dir/fixtures"
