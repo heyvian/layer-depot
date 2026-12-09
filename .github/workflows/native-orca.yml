@@ -1,0 +1,170 @@
+name: Build the native Layer Depot preview
+
+on:
+  workflow_dispatch:
+    inputs:
+      dependencies_only:
+        description: Build and cache the Windows x64 dependencies
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: layer-depot-native-orca-windows-x64
+  cancel-in-progress: false
+
+env:
+  ORCA_TAG: v2.5.3
+  ORCA_COMMIT: 40c05129f566f3aef354ef4f9a6b3761fc678365
+  ORCA_CMAKE: '4.3.0'
+  ORCA_NINJA: '1.13.2'
+
+jobs:
+  package:
+    runs-on: windows-latest
+    timeout-minutes: 230
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Check out the pinned OrcaSlicer source
+        uses: actions/checkout@v6
+        with:
+          repository: OrcaSlicer/OrcaSlicer
+          ref: ${{ env.ORCA_TAG }}
+          path: .orca-native-src
+          persist-credentials: false
+      - name: Verify the upstream commit
+        shell: pwsh
+        run: |
+          $commit = git -C .orca-native-src rev-parse HEAD
+          if ($LASTEXITCODE -ne 0 -or $commit -ne $env:ORCA_COMMIT) {
+            throw "The checkout does not match OrcaSlicer $env:ORCA_TAG at $env:ORCA_COMMIT."
+          }
+      - name: Apply the native Layer Depot patch
+        if: ${{ !inputs.dependencies_only }}
+        shell: pwsh
+        run: |
+          $patch = (Resolve-Path "native/orca-layer-depot.patch").Path
+          git -C .orca-native-src apply --check --index $patch
+          if ($LASTEXITCODE -ne 0) { throw "The patch does not apply to the pinned OrcaSlicer source." }
+          git -C .orca-native-src apply --index $patch
+          if ($LASTEXITCODE -ne 0) { throw "Could not apply the Layer Depot patch." }
+      - uses: lukka/get-cmake@a1a8216777d3cbbf5602c73b9ddd3e98257ecdc4
+        with:
+          cmakeVersion: ${{ env.ORCA_CMAKE }}
+          ninjaVersion: ${{ env.ORCA_NINJA }}
+          useCloudCache: true
+      - uses: microsoft/setup-msbuild@30375c66a4eea26614e0d39710365f22f8b0af57 # v3
+      - name: Identify the Windows toolchain
+        id: toolchain
+        shell: pwsh
+        run: |
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} "Microsoft Visual Studio/Installer/vswhere.exe"
+          $version = & $vswhere -latest -products "*" -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationVersion
+          if ($LASTEXITCODE -ne 0 -or !$version) { throw "Visual Studio with x64 C++ tools is required." }
+          "id=$env:ImageOS-vs$version-clang-ninja$env:ORCA_NINJA-cmake$env:ORCA_CMAKE" >> $env:GITHUB_OUTPUT
+      - name: Restore the compiled Orca dependency prefix
+        id: deps
+        uses: actions/cache/restore@v4
+        with:
+          path: .orca-native-src/deps/build/OrcaSlicer_dep
+          key: native-orca-${{ env.ORCA_COMMIT }}-x64-release-${{ steps.toolchain.outputs.id }}-${{ hashFiles('.orca-native-src/deps/**', '.orca-native-src/build_win.bat') }}
+      - name: Install Strawberry Perl for the dependency build
+        if: steps.deps.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          choco install strawberryperl --yes --no-progress
+          if ($LASTEXITCODE -ne 0) { throw "Strawberry Perl installation failed." }
+          if (Test-Path "C:/Strawberry/perl/bin/perl.exe") {
+            "C:/Strawberry/perl/bin" >> $env:GITHUB_PATH
+          }
+      - name: Build OrcaSlicer's Windows x64 dependencies
+        if: steps.deps.outputs.cache-hit != 'true'
+        working-directory: .orca-native-src
+        shell: pwsh
+        run: |
+          ./build_win.bat -d --arch x64 --deps-dir "deps/build" -l -x
+          if ($LASTEXITCODE -ne 0) { throw "The OrcaSlicer dependency build failed." }
+          if (!(Test-Path "deps/build/OrcaSlicer_dep/usr/local" -PathType Container)) {
+            throw "The dependency build did not produce the expected install prefix."
+          }
+      - name: Save the compiled dependency prefix
+        if: steps.deps.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: .orca-native-src/deps/build/OrcaSlicer_dep
+          key: ${{ steps.deps.outputs.cache-primary-key }}
+      - name: Configure the C++ object cache for rebuilding the fork
+        id: ccache
+        if: ${{ !inputs.dependencies_only }}
+        continue-on-error: true
+        uses: hendrikmuhs/ccache-action@v1.2.24
+        with:
+          key: native-orca-${{ env.ORCA_COMMIT }}-x64-${{ steps.toolchain.outputs.id }}
+          max-size: 3G
+      - name: Build and install the patched native OrcaSlicer app
+        if: ${{ !inputs.dependencies_only }}
+        working-directory: .orca-native-src
+        shell: pwsh
+        env:
+          COMPILER_CACHE: ${{ steps.ccache.outcome == 'success' && 'ccache' || '' }}
+        run: |
+          $flags = @("-s", "--tests", "-i", "--arch", "x64", "--build-dir", "build", "--deps-dir", "deps/build", "-l", "-x")
+          if ($env:COMPILER_CACHE -and (Get-Command ccache -ErrorAction SilentlyContinue)) {
+            $flags += @("--cache", $env:COMPILER_CACHE)
+          }
+          ./build_win.bat @flags
+          if ($LASTEXITCODE -ne 0) { throw "The patched OrcaSlicer build failed." }
+      - name: Run native unit tests
+        if: ${{ !inputs.dependencies_only }}
+        working-directory: .orca-native-src
+        shell: bash
+        run: bash scripts/run_unit_tests.sh build/tests Release
+      - name: Generate the installed OrcaSlicer preset caches
+        if: ${{ !inputs.dependencies_only }}
+        working-directory: .orca-native-src
+        shell: cmd
+        run: scripts\build_preset_cache.bat build "build\OrcaSlicer\resources\profiles"
+      - name: Verify the installed native Windows executable
+        if: ${{ !inputs.dependencies_only }}
+        shell: pwsh
+        run: |
+          $appDirectory = (Resolve-Path ".orca-native-src/build/OrcaSlicer").Path
+          $executable = Join-Path $appDirectory "orca-slicer.exe"
+          $stdout = Join-Path $env:RUNNER_TEMP "layer-depot-native-help.txt"
+          $stderr = Join-Path $env:RUNNER_TEMP "layer-depot-native-errors.txt"
+          $process = Start-Process -FilePath $executable -WorkingDirectory $appDirectory -ArgumentList "--help" -PassThru -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+          try {
+            if (!$process.WaitForExit(60000)) {
+              $process.Kill($true)
+              throw "The installed OrcaSlicer CLI did not start within 60 seconds."
+            }
+            if ($process.ExitCode -ne 0 -or !(Select-String -LiteralPath $stdout -SimpleMatch "--slice" -Quiet)) {
+              throw "The installed OrcaSlicer CLI did not return its slicing help."
+            }
+          } finally {
+            Get-Content $stdout, $stderr -ErrorAction SilentlyContinue | Select-Object -Last 25
+          }
+      - name: Include the source patch and build provenance
+        if: ${{ !inputs.dependencies_only }}
+        shell: pwsh
+        run: |
+          $appDirectory = (Resolve-Path ".orca-native-src/build/OrcaSlicer").Path
+          Copy-Item "native/orca-layer-depot.patch" (Join-Path $appDirectory "Layer-Depot-Native.patch")
+          @(
+            "Layer Depot native preview (Windows x64)"
+            "OrcaSlicer source: https://github.com/OrcaSlicer/OrcaSlicer/tree/$env:ORCA_COMMIT"
+            "OrcaSlicer source archive: https://github.com/OrcaSlicer/OrcaSlicer/archive/$env:ORCA_COMMIT.tar.gz"
+            "Layer Depot sources and build recipe: https://github.com/$env:GITHUB_REPOSITORY/tree/$env:GITHUB_SHA/native"
+            "Apply Layer-Depot-Native.patch to OrcaSlicer $env:ORCA_TAG to obtain this build's source."
+          ) | Set-Content (Join-Path $appDirectory "Layer-Depot-Native-Build.txt")
+      - uses: actions/upload-artifact@v4
+        if: ${{ !inputs.dependencies_only }}
+        with:
+          name: Layer-Depot-Native-Orca-v2.5.3-Windows-x64
+          path: .orca-native-src/build/OrcaSlicer/
+          if-no-files-found: error
+          retention-days: 14
