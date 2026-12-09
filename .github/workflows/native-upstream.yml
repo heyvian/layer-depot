@@ -52,3 +52,22 @@ jobs:
           g++ -std=c++17 -Wall -Wextra -Wpedantic -Werror -pthread -I "$gui" \
             native/tests/mini-protocol.cpp "$gui/LayerDepotMiniSerial.cpp" -o "$fixture_dir/mini-protocol"
           "$fixture_dir/mini-protocol" "$fixture_dir/fixtures"
+      - name: Verify Design tube geometry and MINI G-code
+        run: |
+          set -euo pipefail
+          fixture_dir=$(mktemp -d)
+          trap 'rm -rf "$fixture_dir"' EXIT
+          gui=.orca-upstream/src/slic3r/GUI
+          flags=(-O2 -std=c++17 -Wall -Wextra -Wpedantic -Werror -pthread -I "$gui")
+          g++ "${flags[@]}" native/tests/design-tube.cpp "$gui/LayerDepotDesignTube.cpp" -o "$fixture_dir/design-tube"
+          "$fixture_dir/design-tube"
+          shared_design=(
+            "$gui/LayerDepotDesignTube.cpp"
+            "$gui/LayerDepotDesignEffects.cpp"
+            "$gui/LayerDepotDesignGcode.cpp"
+            "$gui/LayerDepotMiniSerial.cpp"
+          )
+          g++ "${flags[@]}" native/tests/design-gcode.cpp "${shared_design[@]}" -o "$fixture_dir/design-gcode"
+          "$fixture_dir/design-gcode" "$fixture_dir/gcode-fixtures"
+          g++ "${flags[@]}" native/tests/design-pipeline.cpp "${shared_design[@]}" -o "$fixture_dir/design-pipeline"
+          "$fixture_dir/design-pipeline" "$fixture_dir/pipeline-fixtures"

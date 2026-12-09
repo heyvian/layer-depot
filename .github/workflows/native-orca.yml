@@ -17,10 +17,10 @@ permissions:
 
 concurrency:
   group: layer-depot-native-orca-windows-x64
-  cancel-in-progress: false
+  queue: max
 
 env:
-  LAYER_DEPOT_NATIVE_VERSION: '0.3.0'
+  LAYER_DEPOT_NATIVE_VERSION: '0.3.1'
   ORCA_TAG: v2.5.3
   ORCA_COMMIT: 40c05129f566f3aef354ef4f9a6b3761fc678365
   ORCA_CMAKE: '4.3.0'
@@ -332,7 +332,7 @@ jobs:
 
           - Slice with a Prusa MINI-family preset and choose **Print → Stream to Printer**. Windows 10 and 11 use their built-in USB Serial Device driver. The connection dialog checks when Windows sees a MINI+ without a COM port.
           - Choose **Android Buddy** in the stream dialog to send a job to a paired phone connected to the printer over USB.
-          - Switch between **Prepare** and the **Design** preview from the Prepare tab. Design shows an **In Development** overlay.
+          - Switch to **Design** from the Prepare tab to generate tilted tubes or modify a placed model's outer wall. Combine image-driven relief, flow and gaps with fuzzy or woven textures. Review the toolpath in **Preview**, then choose **Stream to Printer** or **Export G-code**.
           - Layer Depot stages updates in the background and offers **Restart to update** when ready.
           EOF
             gh release create "$tag" --verify-tag --draft --prerelease --latest=false --title "Layer Depot Native $NATIVE_VERSION Preview" \

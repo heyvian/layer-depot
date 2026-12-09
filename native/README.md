@@ -2,7 +2,7 @@
 
 The native preview builds OrcaSlicer v2.5.3 at commit `40c05129f566f3aef354ef4f9a6b3761fc678365` with the changes in `orca-layer-depot.patch`. The Windows x64 build uses Visual Studio's clang-cl, CMake 4.3.0 and Ninja 1.13.2.
 
-Run **Build the native Layer Depot preview** in GitHub Actions. A successful run produces the `Layer-Depot-Native-0.3.0-Windows-x64.zip` archive. Extract it and open **Layer Depot.exe** from the top-level folder. The launcher uses `versions/0.3.0/orca-slicer.exe` and its adjacent OrcaSlicer resources. The version folder includes the upstream license, the source patch and exact build provenance.
+Run **Build the native Layer Depot preview** in GitHub Actions. A successful run produces the `Layer-Depot-Native-0.3.1-Windows-x64.zip` archive. Extract it and open **Layer Depot.exe** from the top-level folder. The launcher uses `versions/0.3.1/orca-slicer.exe` and its adjacent OrcaSlicer resources. The version folder includes the upstream license, the source patch and exact build provenance.
 
 ## Stream a plate
 
@@ -12,7 +12,16 @@ Run **Build the native Layer Depot preview** in GitHub Actions. A successful run
 
 Windows 10 and 11 use their included USB Serial Device driver for the MINI+. The USB dialog identifies a detected MINI+ without an assigned COM port. [Microsoft USB serial driver](https://learn.microsoft.com/en-us/windows-hardware/drivers/usbcon/usb-driver-installation-based-on-compatible-ids) · [Android Buddy APK](https://github.com/heyvian/layer-depot/releases/tag/v0.2.0)
 
-**Prepare** remains the normal Orca workspace. Open its dropdown to select **Design** and see the in-development overlay on the same plate.
+## Design beta
+
+1. Start a model project with a Prusa MINI-family FFF preset and one filament. Select **Plate 1** and use the stock 180 × 180 × 180 mm build volume with zero slicer Z offset. Open the **Prepare** dropdown and select **Design**.
+2. Choose **Tilted tube** for a wall that starts flat and gradually transitions into layers that move in XY and Z together. Set the diameter, height, tilt direction, transition and wall count. To texture an imported mesh, place one printable instance of a watertight solid on the plate and choose **Placed model surface**. That source traces one closed exterior contour at each horizontal layer. It supports one solid part with no holes, separate islands, modifiers or infill.
+3. Add a PNG, JPEG or BMP in **Image mapping**. Brightness can displace the wall and vary extrusion independently. Repeats run around each contour and up the wall. **Skip dark pixels** can introduce short gaps above the first two layers, limited to 0.8 mm per gap and 5% of each contour. **Fuzzy skin** offers smooth noise, pebbles and ridges. **Weave** embosses plain, twill or basket patterns on the wall.
+4. Choose **Generate toolpaths**. Orca's **Preview** opens the generated G-code so you can inspect deposition and travel. Then choose **Export G-code** or **Stream to Printer**. After changing the settings, generate a fresh preview.
+
+Design checks the build bounds, permitted slope, Z speed, volumetric flow and clearance around the generated deposits using an approximate stock MINI+ toolhead. Hardware outside that model, such as clips, fixtures and custom toolheads, can still collide. Inspect the preview and try a small sample on a clear bed before committing to a larger print.
+
+The tube workflow draws on curved fixed-axis FFF and explicit nonplanar toolpaths. Lithophanes and Orca's Fuzzy Skin settings show how brightness, surface displacement and extrusion can control texture. MIT's DefeXtiles explores textile effects made by FDM. [CurviSlicer](https://doi.org/10.1145/3306346.3323022) · [FullControl nonplanar spacer](https://github.com/FullControlXYZ/fullcontrol/blob/master/models/nonplanar_spacer.ipynb) · [Lithophanes](https://pmc.ncbi.nlm.nih.gov/articles/PMC9385137/) · [OrcaSlicer Fuzzy Skin](https://github.com/OrcaSlicer/OrcaSlicer/blob/v2.5.3/src/libslic3r/PrintConfig.cpp#L4272-L4350) · [MIT DefeXtiles](https://www.media.mit.edu/projects/defextiles/overview/)
 
 ## MINI+ performance and firmware
 
@@ -26,4 +35,6 @@ The **Build and cache the Windows x64 dependencies** option prepares the depende
 
 The preview build runs the native unit suite, checks the installed executable's slicing help, and verifies that the extracted ZIP's launcher opens the expected versioned OrcaSlicer window. It also tests that the updater can stage the exact release ZIP. Printing over USB and Android still needs a trial with a physical Prusa MINI+.
 
-Select **Publish the tested native ZIP as a GitHub preview release** when dispatching the workflow to publish the verified archive as `native-v0.3.0`. The native launcher checks `native-v` releases, verifies the ZIP's GitHub SHA-256 digest, and stages the newer version directory. Use **Restart to update** in the app once it is ready, or open **Layer Depot.exe** again to start the staged version.
+The upstream compatibility workflow compiles the portable MINI serial and Design code against the latest stable Orca source. Its fixtures inspect generated XYZ and extrusion moves and validate that a textured tilted tube passes the serial streamer's G-code preflight.
+
+Select **Publish the tested native ZIP as a GitHub preview release** when dispatching the workflow to publish the verified archive as `native-v0.3.1`. The native launcher checks `native-v` releases, verifies the ZIP's GitHub SHA-256 digest, and stages the newer version directory. Use **Restart to update** in the app once it is ready, or open **Layer Depot.exe** again to start the staged version.
