@@ -21,8 +21,11 @@ async function sourceCommit(tag) {
   return object.sha;
 }
 
-export async function readMiniSourcePresets(tag) {
+export async function readMiniSourcePresets(tag, expectedCommit) {
   const commit = await sourceCommit(tag);
+  if (expectedCommit && commit !== expectedCommit) {
+    throw new Error(`The OrcaSlicer ${tag} source tag does not match the pinned commit.`);
+  }
   const tree = await (await request(`${gitApi}/trees/${commit}?recursive=1`)).json();
   if (tree.truncated) throw new Error('The OrcaSlicer source preset index was truncated.');
   const blobs = new Map(tree.tree.filter(({ path, type }) => type === 'blob' && path.startsWith(`${profileRoot}/`))

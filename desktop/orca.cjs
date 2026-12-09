@@ -105,8 +105,9 @@ async function detectOrca(executablePath, { bundledRoot } = {}) {
   const version = bundle ? { version: bundle.version, sourceUrl: bundle.sourceUrl } : {};
   try {
     const presets = await loadPresets(executable);
+    const presetNames = Object.fromEntries(Object.entries(presets).map(([kind, config]) => [kind, config.name]));
     return {
-      executable, ready: true, profile: Object.values(presets).map(config => config.name).join(' / '),
+      executable, ready: true, presetNames, profile: Object.values(presetNames).join(' / '),
       profileError: null, ...version,
     };
   } catch (error) {

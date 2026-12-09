@@ -11,10 +11,11 @@ import { readMiniSourcePresets } from './orca-source-presets.mjs';
 const upstream = 'https://github.com/OrcaSlicer/OrcaSlicer';
 const releaseApi = 'https://api.github.com/repos/OrcaSlicer/OrcaSlicer/releases/latest';
 const pinned = {
-  tag: 'v2.3.1',
-  asset: 'OrcaSlicer_Windows_V2.3.1_portable.zip',
-  bytes: 123887970,
-  sha256: '29b6bfad7192f9965afee6cef17fce6ad7f91306ee1ff46e08e1d5c38a4fffef',
+  tag: 'v2.5.3',
+  asset: 'OrcaSlicer_Windows_V2.5.3_x64_portable.zip',
+  bytes: 202093883,
+  sha256: 'b584b648c650e317fa506490317a57f38d1cf9b71d94656c717ce8ed395ea5e2',
+  presetSourceCommit: '40c05129f566f3aef354ef4f9a6b3761fc678365',
 };
 const staging = process.env.LAYERFORM_ORCA_BUILD_DIR
   ? path.resolve(process.env.LAYERFORM_ORCA_BUILD_DIR) : fileURLToPath(new URL('../build/', import.meta.url));
@@ -43,6 +44,8 @@ async function latestRelease() {
   if (!asset || !sha256 || !Number.isSafeInteger(asset.size) || asset.size < 1 || asset.size > 600_000_000) {
     throw new Error('GitHub did not provide a supported Windows x64 portable asset with a SHA-256 digest.');
   }
+  if (release.tag_name === pinned.tag && sha256 === pinned.sha256
+      && asset.name === pinned.asset && asset.size === pinned.bytes) return pinned;
   return { tag: release.tag_name, asset: asset.name, bytes: asset.size, sha256 };
 }
 
@@ -73,15 +76,23 @@ async function assertX64(directory, filename) {
 async function assertFiles(directory) {
   await Promise.all(['orca-slicer.exe', 'OrcaSlicer.dll'].map(filename => assertX64(directory, filename)));
   if (!await fileExists(directory, 'LICENSE.txt')) throw new Error('OrcaSlicer upstream license is missing.');
-  if (!await fileExists(directory, loosePresets) && !await fileExists(directory, expandedPresets)) {
+  if (await fileExists(directory, loosePresets)) return;
+  if (!await fileExists(directory, packagedPresets) || !await fileExists(directory, expandedPresets)) {
     throw new Error('OrcaSlicer MINI presets are missing.');
+  }
+  const presets = JSON.parse(await readFile(path.join(directory, expandedPresets), 'utf8'));
+  if (presets.machine?.type !== 'machine' || presets.machine.name !== 'Prusa MINI 0.4 nozzle'
+      || presets.process?.type !== 'process' || presets.process.name !== presets.machine.default_print_profile
+      || presets.filament?.type !== 'filament' || presets.filament.name !== presets.machine.default_filament_profile?.[0]) {
+    throw new Error('OrcaSlicer MINI preset copies could not be verified.');
   }
 }
 
 async function alreadyStaged(version) {
   try {
     const manifest = JSON.parse(await readFile(path.join(destination, manifestFile), 'utf8'));
-    if (manifest.sha256 !== version.sha256 || manifest.releaseUrl !== `${upstream}/releases/tag/${version.tag}`) return false;
+    if (manifest.sha256 !== version.sha256 || manifest.releaseUrl !== `${upstream}/releases/tag/${version.tag}`
+        || (version.presetSourceCommit && manifest.presetSourceCommit !== version.presetSourceCommit)) return null;
     await assertFiles(destination);
     return manifest;
   } catch {
@@ -137,7 +148,7 @@ async function stage(version) {
     await verifyArchive(archive, version);
     await extract(archive, { dir: runtime });
     if (!await fileExists(runtime, loosePresets) && await fileExists(runtime, packagedPresets)) {
-      const { commit, presets } = await readMiniSourcePresets(version.tag);
+      const { commit, presets } = await readMiniSourcePresets(version.tag, version.presetSourceCommit);
       manifest.presetSourceCommit = commit;
       await writeFile(path.join(runtime, expandedPresets), `${JSON.stringify(presets, null, 2)}\n`);
     }

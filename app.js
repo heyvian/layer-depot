@@ -1063,5 +1063,8 @@ desktop?.onGcode(({ name, bytes, error }) => {
 });
 desktop?.orca.detect().then((info) => {
   orca = info;
+  if (info.appVersion && info.version) {
+    find('app-versions').textContent = `Layer Depot ${info.appVersion} · OrcaSlicer ${info.version}`;
+  }
   if (mode === 'slice' && active().settings.engine === 'orca') renderSettings();
 }).catch((error) => showToast(desktopError(error)));

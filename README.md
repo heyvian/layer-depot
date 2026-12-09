@@ -32,6 +32,8 @@ USB printing requires an Android device with USB host support and a cable that c
 
 ## Windows updates
 
+Layer Depot 0.2.1 includes OrcaSlicer 2.5.3. Open Help to see the versions. The bundled OrcaSlicer updates with Layer Depot. [OrcaSlicer 2.5.3](https://github.com/OrcaSlicer/OrcaSlicer/releases/tag/v2.5.3)
+
 The Windows x64 portable EXE checks GitHub for a newer Layer Depot release, downloads it in the background, and verifies its published SHA-256 checksum. Close Layer Depot when no Windows USB job is printing to apply a verified update. In **Help → Windows updates**, you can also select **Check for updates** or **Restart to update**. Keep the EXE in a folder you can write to. The installer and ZIP builds can be updated by downloading a newer release. [Layer Depot releases](https://github.com/heyvian/layer-depot/releases)
 
 ## OrcaSlicer workflow

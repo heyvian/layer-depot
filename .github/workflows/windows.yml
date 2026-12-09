@@ -21,6 +21,7 @@ jobs:
     runs-on: windows-latest
     env:
       ORCA_BUILD: ${{ (github.event_name == 'schedule' || inputs.upstream_latest) && 'latest' || 'pinned' }}
+      ELECTRON_BUILDER_COMPRESSION_LEVEL: '1'
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v6
@@ -107,13 +108,9 @@ jobs:
             release/*-x64.zip
           if-no-files-found: error
 
-  android:
-    if: github.event_name == 'push' && github.ref_type == 'tag'
-    uses: ./.github/workflows/android.yml
-
   publish:
     if: github.event_name == 'push' && github.ref_type == 'tag'
-    needs: [package, android]
+    needs: package
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -122,11 +119,7 @@ jobs:
         with:
           name: Layer-Depot-Windows-x64-pinned-orca
           path: release/windows
-      - uses: actions/download-artifact@v4
-        with:
-          name: Layer-Depot-Buddy-Android
-          path: release/android
-      - name: Publish Windows and Android apps
+      - name: Publish Windows packages
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ github.ref_name }}
@@ -135,9 +128,8 @@ jobs:
           shopt -s nullglob
           portable=(release/windows/*-x64-Portable.exe)
           zip=(release/windows/*-x64.zip)
-          apk=release/android/Layer-Depot-Buddy-Android.apk
-          if [[ ${#portable[@]} -ne 1 || ${#zip[@]} -ne 1 || ! -s "$apk" ]]; then
-            echo "Expected a Windows portable EXE, Windows ZIP, and Android APK." >&2
+          if [[ ${#portable[@]} -ne 1 || ${#zip[@]} -ne 1 ]]; then
+            echo "Expected a Windows portable EXE and Windows ZIP." >&2
             exit 1
           fi
           if draft=$(gh release view "$RELEASE_TAG" --json isDraft --jq '.isDraft' --repo "$GITHUB_REPOSITORY"); then
@@ -148,5 +140,5 @@ jobs:
           else
             gh release create "$RELEASE_TAG" --verify-tag --draft --title "Layer Depot $RELEASE_TAG" --generate-notes --repo "$GITHUB_REPOSITORY"
           fi
-          gh release upload "$RELEASE_TAG" "${portable[0]}" "${zip[0]}" "$apk" --clobber --repo "$GITHUB_REPOSITORY"
+          gh release upload "$RELEASE_TAG" "${portable[0]}" "${zip[0]}" --clobber --repo "$GITHUB_REPOSITORY"
           gh release edit "$RELEASE_TAG" --draft=false --repo "$GITHUB_REPOSITORY"

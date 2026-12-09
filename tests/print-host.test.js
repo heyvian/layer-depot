@@ -24,6 +24,9 @@ test('supplies OrcaSlicer’s version probe over authenticated loopback', async 
   assert.match(host.url, /^http:\/\/127\.0\.0\.1:\d+$/);
   const publicPage = await fetch(host.url);
   assert.match(await publicPage.text(), /Layer Depot USB workspace/);
+  const embeddedUpdates = await fetch(`${host.url}/orca/update-check?channel=stable`);
+  assert.equal(embeddedUpdates.status, 200);
+  assert.deepEqual(await embeddedUpdates.json(), []);
   const unauthorized = await fetch(`${host.url}/api/version`);
   assert.equal(unauthorized.status, 403);
   const version = await fetch(`${host.url}/api/version`, { headers: { 'X-Api-Key': host.token } });

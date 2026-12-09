@@ -60,6 +60,7 @@ test('native Orca accepts a raw mesh and loads its installed MINI presets', asyn
   const status = await detectOrca(undefined, { bundledRoot });
   assert.deepEqual(status, {
     executable: executablePath, ready: true, profile: 'Prusa MINI 0.4 nozzle / Standard / PLA', profileError: null, ...version,
+    presetNames: { machine: 'Prusa MINI 0.4 nozzle', process: 'Standard', filament: 'PLA' },
   });
   const result = await sliceWithOrca(new Uint8Array([1, 2, 3]), 'Example.stl', { bundledRoot });
   const { args, settings } = invocations.at(-1);
@@ -82,6 +83,7 @@ test('native Orca accepts prepared MINI presets from packed-profile releases', a
   await writeFile(path.join(bundledRoot, 'LAYERFORM-PRUSA-PRESETS.json'), JSON.stringify(presets));
   const status = await detectOrca(undefined, { bundledRoot });
   assert.equal(status.profile, 'Prusa MINI headed machine / Prusa Standard / Generic PLA');
+  assert.deepEqual(status.presetNames, { machine: 'Prusa MINI headed machine', process: 'Prusa Standard', filament: 'Generic PLA' });
   await sliceWithOrca(new Uint8Array([1]), 'Example.obj', { bundledRoot });
   assert.equal(invocations.at(-1).settings.name, presets.machine.name);
 });

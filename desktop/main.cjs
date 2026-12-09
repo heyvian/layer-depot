@@ -325,6 +325,7 @@ function installHandlers() {
     ready: Boolean(orca?.ready),
     profile: orca?.profile,
     version: orca?.version,
+    appVersion: app.getVersion(),
   }));
   setHandler('layerform:orca-ui-bounds', setWorkspaceBounds);
   setHandler('layerform:orca-slice', async (bytes, name) => {
@@ -360,7 +361,9 @@ async function configureWorkspace() {
         return true;
       },
     });
-    await configureOrcaDevice(dataDirectory, { url: host.url, token: host.token });
+    await configureOrcaDevice(dataDirectory, {
+      url: host.url, token: host.token, orcaVersion: orca.version, presetNames: orca.presetNames,
+    });
   } catch (error) {
     setupError = error.message;
   }

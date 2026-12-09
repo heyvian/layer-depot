@@ -151,6 +151,9 @@ async function startPrintHost({ onJob, maxFileBytes = defaultMaxBytes } = {}) {
     if (request.socket.remoteAddress !== loopback || request.headers.host !== authority) {
       return reply(response, 403, { error: 'Layer Depot print host access denied.' });
     }
+    if (request.method === 'GET' && request.url.split('?', 1)[0] === '/orca/update-check') {
+      return reply(response, 200, []);
+    }
     if (request.method === 'GET' && request.url === '/') {
       response.writeHead(200, {
         'Content-Type': 'text/html; charset=utf-8',

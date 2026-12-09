@@ -1,7 +1,7 @@
 {
   "name": "layer-depot",
   "productName": "Layer Depot",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "OrcaSlicer, MINI+ USB printing and experimental 3D toolpaths in one Windows workspace.",
   "author": "Layer Depot contributors",
   "private": true,

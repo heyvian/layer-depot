@@ -3,10 +3,12 @@ const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 
 const printerName = 'MINI+ USB';
-const basePrinter = 'Prusa MINI 0.4 nozzle';
-const processName = '0.20mm Standard @MINI';
-const filamentName = 'Prusa Generic PLA';
-const releaseVersion = '2.3.1.0';
+const defaultPresets = Object.freeze({
+  machine: 'Prusa MINI 0.4 nozzle',
+  process: '0.20mm Standard @MINI',
+  filament: 'Prusa Generic PLA',
+});
+const defaultVersion = '2.3.1.0';
 
 function loopbackUrl(value, { device = false } = {}) {
   let url;
@@ -46,12 +48,14 @@ async function writeJson(file, value) {
   }
 }
 
-async function configureOrcaDevice(dataDirectory, { url, token, deviceUrl = url } = {}) {
+async function configureOrcaDevice(dataDirectory, { url, token, deviceUrl = url, orcaVersion, presetNames } = {}) {
   const host = loopbackUrl(url);
   const webui = loopbackUrl(deviceUrl, { device: true });
   if (typeof token !== 'string' || !/^[A-Za-z0-9._~-]{1,512}$/.test(token)) {
     throw new Error('The MINI+ print host API key is missing or invalid.');
   }
+  const { machine: basePrinter, process: processName, filament: filamentName } = { ...defaultPresets, ...presetNames };
+  const releaseVersion = /^v?\d+\.\d+\.\d+(?:\.\d+)?$/.test(orcaVersion ?? '') ? orcaVersion.replace(/^v/, '') : defaultVersion;
 
   const configPath = path.join(dataDirectory, 'OrcaSlicer.conf');
   const config = await readJson(configPath, { appConfig: true });
@@ -62,7 +66,7 @@ async function configureOrcaDevice(dataDirectory, { url, token, deviceUrl = url 
   const presetPath = path.join(dataDirectory, 'user', userFolder, 'machine', `${printerName}.json`);
   const previous = await readJson(presetPath);
 
-  // Orca 2.3.1 builds its send job from the active user machine's host properties.
+  // Orca builds its send job from the active user machine's host properties.
   // PresetUpdater installs enabled vendor bundles from Orca's bundled resources.
   const models = config.models ?? [];
   const mini = models.find(model => model.vendor === 'Prusa' && model.model === 'Prusa MINI');
@@ -74,13 +78,17 @@ async function configureOrcaDevice(dataDirectory, { url, token, deviceUrl = url 
     models.push({ vendor: 'Prusa', model: 'Prusa MINI', nozzle_diameter: '0.4' });
   }
   const machineSettings = config.orca_presets ?? [];
-  if (!machineSettings.some(preset => preset.machine === printerName)) {
+  const selected = machineSettings.find(preset => preset.machine === printerName);
+  if (!selected) {
     machineSettings.push({ machine: printerName, process: processName, filament: filamentName });
+  } else if (selected.filament === defaultPresets.filament) {
+    selected.filament = filamentName;
   }
   config.models = models;
   config.filaments = [...new Set([...(config.filaments ?? []), filamentName])];
   config.orca_presets = machineSettings;
-  config.app = { version: releaseVersion, ...config.app };
+  // The embedded workspace receives version updates with Layer Depot.
+  config.app = { version: releaseVersion, ...config.app, version_check_url: `${host}/orca/update-check` };
   config.presets = { ...config.presets, machine: printerName };
 
   await writeJson(presetPath, {
