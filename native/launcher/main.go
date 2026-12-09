@@ -352,6 +352,21 @@ func run(root string, args []string, wait time.Duration) error {
 	return lastErr
 }
 
+func restartProject(filename string) []string {
+	if !filepath.IsAbs(filename) || !strings.EqualFold(filepath.Ext(filename), ".3mf") {
+		return nil
+	}
+	resolved, err := filepath.EvalSymlinks(filename)
+	if err != nil || !strings.EqualFold(filepath.Ext(resolved), ".3mf") {
+		return nil
+	}
+	info, err := os.Stat(resolved)
+	if err != nil || !info.Mode().IsRegular() {
+		return nil
+	}
+	return []string{resolved}
+}
+
 func execute(root string, args []string) error {
 	if len(args) > 0 {
 		switch args[0] {
@@ -368,18 +383,12 @@ func execute(root string, args []string) error {
 			if err != nil || pid < 5 {
 				return errors.New("invalid OrcaSlicer process ID")
 			}
-			var project []string
-			if len(args) == 3 {
-				file := args[2]
-				info, err := os.Lstat(file)
-				if !filepath.IsAbs(file) || !strings.EqualFold(filepath.Ext(file), ".3mf") ||
-					err != nil || !info.Mode().IsRegular() {
-					return errors.New("restart requires an existing absolute .3mf project path")
-				}
-				project = []string{file}
-			}
 			if err := waitForOrca(root, uint32(pid)); err != nil {
 				return err
+			}
+			var project []string
+			if len(args) == 3 {
+				project = restartProject(args[2])
 			}
 			return run(root, project, 15*time.Second)
 		}

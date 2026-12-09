@@ -197,6 +197,35 @@ func TestReleaseArchiveFixture(t *testing.T) {
 	}
 }
 
+func TestRestartProjectOnlyReopensAnAvailable3MF(t *testing.T) {
+	root := t.TempDir()
+	project := filepath.Join(root, "Saved project.3MF")
+	if err := os.WriteFile(project, []byte("project"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	resolved, err := filepath.EvalSymlinks(project)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if actual := restartProject(project); len(actual) != 1 || !samePath(actual[0], resolved) {
+		t.Fatalf("restartProject() did not forward the available saved project: %#v", actual)
+	}
+	link := filepath.Join(root, "Linked Project.3mf")
+	if err := os.Symlink(project, link); err == nil {
+		if actual := restartProject(link); len(actual) != 1 || !samePath(actual[0], resolved) {
+			t.Fatalf("restartProject() did not resolve the saved project link: %#v", actual)
+		}
+	}
+	if err := os.Remove(project); err != nil {
+		t.Fatal(err)
+	}
+	for _, unavailable := range []string{project, link, "--datadir", "relative.3mf", filepath.Join(root, "setup.exe")} {
+		if args := restartProject(unavailable); len(args) != 0 {
+			t.Fatalf("restartProject(%q) forwarded an unavailable or invalid project: %#v", unavailable, args)
+		}
+	}
+}
+
 type fixtureTransport func(*http.Request) (*http.Response, error)
 
 func (f fixtureTransport) RoundTrip(request *http.Request) (*http.Response, error) {
