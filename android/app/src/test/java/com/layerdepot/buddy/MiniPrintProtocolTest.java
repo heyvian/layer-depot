@@ -46,6 +46,61 @@ public final class MiniPrintProtocolTest {
         assertTrue(transport.closed);
     }
 
+    @Test public void queriesInputShaperBeforeSendingAnyNumberedCommands() throws IOException {
+        String numbered = "N17 M862.6 p\"iNpUt sHaPeR\"";
+        String job = numbered + "*" + checksum(numbered) + " ; requires Input Shaper\r\nG28";
+        for (String feature : List.of("Input shaper", "Input Shaper")) {
+            FakeTransport transport = new FakeTransport((line, fake) -> {
+                if (line.equals("M862.6 Q")) fake.reply("echo:  M862.6 P\"" + feature + "\"\r\nok\r\n");
+                else fake.ack(line);
+            });
+            try (MiniPrintProtocol printer = protocol(transport)) {
+                printer.identify();
+                assertThrows(IOException.class, () -> printer.print(job + "\nnot G-code"));
+                assertEquals(List.of("M115"), transport.sent);
+                printer.print(job);
+                assertEquals(List.of("M115", "M862.6 Q"), transport.sent.subList(0, 2));
+                assertTrue(transport.sent.get(2).startsWith("N0 M110 N0*"));
+                assertTrue(transport.sent.get(3).startsWith("N1 M862.6 p\"iNpUt sHaPeR\"*"));
+                assertTrue(transport.sent.get(4).startsWith("N2 G28*"));
+                assertTrue(transport.sent.get(5).startsWith("N3 M400*"));
+            }
+        }
+    }
+
+    @Test public void requiresBothTheExactInputShaperReportAndAnAcknowledgment() throws IOException {
+        for (String reply : List.of(
+            "ok\n",
+            "echo:Unknown command: \"M862.6 Q\"\nok\n",
+            "echo:  M862.6 P\"Input Shaper Disabled\"\nok\n",
+            "ok\necho:  M862.6 P\"Input Shaper\"\n"
+        )) {
+            FakeTransport transport = new FakeTransport((line, fake) -> {
+                if (line.equals("M862.6 Q")) fake.reply(reply);
+                else fake.ack(line);
+            });
+            try (MiniPrintProtocol printer = new MiniPrintProtocol(transport, new MiniPrintProtocol.Listener() {}, 1000, 1000, 80)) {
+                printer.identify();
+                String error = assertThrows(IOException.class, () -> printer.print("M862.6 P\"Input Shaper\"\nG28")).getMessage();
+                assertTrue(error.contains("Standard Prusa MINI profile"));
+                assertTrue(error.contains("update the printer firmware"));
+                assertEquals(List.of("M115", "M862.6 Q"), transport.sent);
+                assertTrue(transport.closed);
+            }
+        }
+    }
+
+    @Test public void standardJobsIgnoreInputShaperMentionsAndDifferentFeatures() throws IOException {
+        FakeTransport transport = new FakeTransport((line, fake) -> fake.ack(line));
+        try (MiniPrintProtocol printer = protocol(transport)) {
+            printer.identify();
+            printer.print("; M862.6 P\"Input Shaper\"\n(M862.6 P\"Input Shaper\")\n"
+                + "M862.6 P\"Input Shaper Disabled\"\nM862.60 P\"Input Shaper\"\nG28");
+            assertTrue(transport.sent.get(1).startsWith("N0 M110 N0*"));
+            assertFalse(transport.sent.contains("M862.6 Q"));
+        }
+    }
+
     @Test public void acknowledgesOneNumberedCommandAtATimeAndDrainsMotion() throws Exception {
         CountDownLatch planner = new CountDownLatch(1);
         FakeTransport transport = new FakeTransport((line, fake) -> {

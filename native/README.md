@@ -14,6 +14,12 @@ Windows 10 and 11 use their included USB Serial Device driver for the MINI+. The
 
 **Prepare** remains the normal Orca workspace. Open its dropdown to select **Design** and see the in-development overlay on the same plate.
 
+## MINI+ performance and firmware
+
+Select the stock **Prusa MINI** preset for standard settings or **Prusa MINIIS** for Input Shaper settings. Match the preset to the installed nozzle. Prusa introduced stable Input Shaper and Pressure Advance support for the MINI and MINI+ in firmware 5.1.0. Layer Depot verifies that the connected printer reports Input Shaper support before streaming a job that requires it. The presets retain their Orca motion limits. [Prusa firmware 5.1.0](https://github.com/prusa3d/Prusa-Firmware-Buddy/releases/tag/v5.1.0)
+
+With a MINI preset selected, open **Help → Prusa MINI+ setup** for profile and firmware guidance. Micro-USB carries G-code and firmware information. To update the printer, use Prusa's official MINI `.bbf` on a flash drive in the printer's USB-A port and confirm the update on the printer. Prusa documents the extra bootloader update required for firmware older than 4.4.0. [Prusa MINI and MINI+ firmware guide](https://help.prusa3d.com/article/firmware-updating-mini-mini_124784)
+
 ## Build and verify
 
 The **Build and cache the Windows x64 dependencies** option prepares the dependency cache for the app build. At this exact upstream revision, the upstream Windows x64 job spent 57 minutes building dependencies, 70 minutes compiling Orca and its tests, and 6 minutes running tests. A cache hit can skip the dependency compile. Runner speed, downloads, and the compiler object cache affect subsequent timings.

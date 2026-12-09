@@ -1006,10 +1006,10 @@ index 0000000000000000000000000000000000000000..7ee4fcf4dff8dce8f4f4c3f5cfea53d9
 +} // namespace Slic3r::GUI
 diff --git a/src/slic3r/GUI/LayerDepotMiniSerial.cpp b/src/slic3r/GUI/LayerDepotMiniSerial.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..b3e130650e4a1e5391c53208f08cf3237a02a33f
+index 0000000000000000000000000000000000000000..3e0e5cadfa6da1830e889af4a4a65d24f3bd3275
 --- /dev/null
 +++ b/src/slic3r/GUI/LayerDepotMiniSerial.cpp
-@@ -0,0 +1,687 @@
+@@ -0,0 +1,740 @@
 +#include "LayerDepotMiniSerial.hpp"
 +
 +#ifdef SLIC3R_CURRENTLY_COMPILING_GUI_MODULE
@@ -1096,19 +1096,33 @@ index 0000000000000000000000000000000000000000..b3e130650e4a1e5391c53208f08cf323
 +    return result;
 +}
 +
++bool requires_input_shaper(std::string_view command)
++{
++    if (command.empty() || (command.front() != 'M' && command.front() != 'm')) return false;
++    static const std::regex requirement(R"gcode(^M[ \t]*862\.6[ \t]*P[ \t]*"Input shaper"$)gcode", std::regex::icase);
++    return std::regex_match(command.begin(), command.end(), requirement);
++}
++
 +struct Frame {
 +    std::string command;
 +    std::string wire;
 +    std::size_t number;
++    bool input_shaper;
 +};
 +
 +Frame make_frame(std::string command, std::size_t number, std::size_t source_line)
 +{
++    const bool input_shaper = requires_input_shaper(command);
++    if (input_shaper) {
++        // Buddy's parser expects uppercase command and parameter letters.
++        command.front() = 'M';
++        command[command.find_first_of("Pp")] = 'P';
++    }
 +    std::string wire = "N" + std::to_string(number) + " " + command;
 +    wire += "*" + std::to_string(checksum(wire));
 +    if (wire.size() > frame_limit)
 +        throw std::runtime_error(formatted(_u8L("G-code line %1% exceeds the MINI's 95-byte serial frame limit."), std::to_string(source_line)));
-+    return {std::move(command), std::move(wire), number};
++    return {std::move(command), std::move(wire), number, input_shaper};
 +}
 +
 +class GcodeReader {
@@ -1175,7 +1189,9 @@ index 0000000000000000000000000000000000000000..b3e130650e4a1e5391c53208f08cf323
 +        const auto text = trim(command);
 +        if (text.empty()) return {};
 +        const auto arguments = trim(text.substr(1));
-+        if ((text.front() != 'G' && text.front() != 'M' && text.front() != 'T') || arguments.empty() || !digit(arguments.front()))
++        const bool supported_letter = text.front() == 'G' || text.front() == 'M' || text.front() == 'T'
++            || (text.front() == 'm' && requires_input_shaper(text));
++        if (!supported_letter || arguments.empty() || !digit(arguments.front()))
 +            throw invalid_command();
 +        const auto opcode = arguments.substr(0, arguments.find_first_not_of("0123456789"));
 +        if (text.find("M110") != std::string_view::npos || (text.front() == 'M' && parse_number(opcode) == 110))
@@ -1197,21 +1213,30 @@ index 0000000000000000000000000000000000000000..b3e130650e4a1e5391c53208f08cf323
 +    return input;
 +}
 +
-+std::size_t count_gcode(std::istream &input, const std::atomic<bool> *closed = nullptr)
++struct GcodeInfo {
++    std::size_t count = 0;
++    bool input_shaper = false;
++};
++
++GcodeInfo inspect_gcode(std::istream &input, const std::atomic<bool> *closed = nullptr)
 +{
 +    GcodeReader reader(input);
-+    std::size_t count = 0;
++    GcodeInfo result;
 +    while (const auto frame = reader.next()) {
 +        if (closed && closed->load()) throw std::runtime_error(_u8L("The USB connection was closed."));
-+        count = frame->number;
++        result.count = frame->number;
++        result.input_shaper |= frame->input_shaper;
 +    }
-+    if (count == 0) throw std::runtime_error(_u8L("The file has no G-code commands to send."));
-+    return count;
++    if (result.count == 0) throw std::runtime_error(_u8L("The file has no G-code commands to send."));
++    return result;
 +}
++
++enum class Reply { ordinary, firmware, numbered, input_shaper };
 +
 +struct Response {
 +    std::string identity;
 +    std::optional<std::size_t> resend;
++    bool input_shaper = false;
 +};
 +
 +const std::regex mini_id(R"(\bMACHINE_TYPE:(?:Prusa[\s-]+)?MINI(?:\+|[\s-]PLUS)?(?:\s|$))", std::regex::icase);
@@ -1222,6 +1247,7 @@ index 0000000000000000000000000000000000000000..b3e130650e4a1e5391c53208f08cf323
 +const std::regex resend_request(R"(^(?:resend:\s*|rs\s+)N?\s*(\d+)\b)", std::regex::icase);
 +const std::regex line_error(R"(^error:.*(?:line number is not last line number|checksum mismatch|no checksum).*last line:)", std::regex::icase);
 +const std::regex print_error(R"(^(?:error:|echo:\s*(?:unknown command|line too long)))", std::regex::icase);
++const std::regex unknown_command(R"(^(?:error:|echo:)\s*unknown command\b)", std::regex::icase);
 +const std::regex host_action(R"(^(?:echo:\s*)?//\s*action:(pause|paused|resume|resumed|cancel)\b)", std::regex::icase);
 +const std::regex long_command(R"(^(?:G *(?:4|28|29)|M *(?:0|1|109|190|303|400|600|601))(?=\D|$))", std::regex::icase);
 +
@@ -1241,7 +1267,7 @@ index 0000000000000000000000000000000000000000..b3e130650e4a1e5391c53208f08cf323
 +    {
 +        auto operation = begin_operation();
 +        try {
-+            auto result = exchange("M115", {}, handshake_timeout, true, false);
++            auto result = exchange("M115", {}, handshake_timeout, Reply::firmware);
 +            if (!std::regex_search(result.identity, mini_id))
 +                throw std::runtime_error(_u8L("This USB device did not identify as a Prusa MINI or MINI+."));
 +            m_identity = std::move(result.identity);
@@ -1258,21 +1284,22 @@ index 0000000000000000000000000000000000000000..b3e130650e4a1e5391c53208f08cf323
 +        check_open();
 +        if (m_identity.empty()) throw std::runtime_error(_u8L("Identify a Prusa MINI over USB before printing."));
 +        auto input = open_gcode(path);
-+        const auto total = count_gcode(input, &m_closed);
++        const auto job = inspect_gcode(input, &m_closed);
 +        input.clear();
 +        if (!input.seekg(0)) throw std::runtime_error(_u8L("Could not reopen the G-code file."));
++        if (job.input_shaper) verify_input_shaper();
 +
 +        m_printing = true;
 +        try {
 +            const auto reset = make_frame("M110 N0", 0, 0);
-+            exchange(reset.wire, reset.number, command_timeout, false, false);
-+            progress(0, total);
++            exchange(reset.wire, reset.number, command_timeout);
++            progress(0, job.count);
 +            GcodeReader reader(input);
 +            while (const auto frame = reader.next()) {
 +                send_numbered(*frame);
-+                progress(frame->number, total);
++                progress(frame->number, job.count);
 +            }
-+            send_numbered(make_frame("M400", total + 1, 0));
++            send_numbered(make_frame("M400", job.count + 1, 0));
 +            check_open();
 +        } catch (...) {
 +            close();
@@ -1396,8 +1423,22 @@ index 0000000000000000000000000000000000000000..b3e130650e4a1e5391c53208f08cf323
 +        }
 +    }
 +
++    void verify_input_shaper()
++    {
++        bool confirmed = false;
++        try {
++            confirmed = exchange("M862.6 Q", {}, handshake_timeout, Reply::input_shaper).input_shaper;
++        } catch (const std::runtime_error &) {
++            check_open();
++            // A query with no usable acknowledgment may still receive a late ok.
++            close();
++        }
++        if (!confirmed)
++            throw std::runtime_error(_u8L("Could not confirm Input Shaper support on the MINI+. Slice again with the Standard MINI profile or install current official MINI+ firmware."));
++    }
++
 +    Response exchange(const std::string &wire, std::optional<std::size_t> number, std::chrono::milliseconds timeout,
-+                      bool needs_identity, bool can_resend)
++                      Reply reply = Reply::ordinary)
 +    {
 +        {
 +            std::lock_guard lock(m_writer);
@@ -1406,7 +1447,9 @@ index 0000000000000000000000000000000000000000..b3e130650e4a1e5391c53208f08cf323
 +        }
 +        log(false, wire);
 +        auto expiry = Clock::now() + timeout;
-+        std::string identity;
++        Response result;
++        bool rejected = false;
++        const bool can_resend = reply == Reply::numbered;
 +        for (;;) {
 +            auto line = read_line(m_paused ? Clock::now() + read_poll : expiry);
 +            if (!line) {
@@ -1417,7 +1460,16 @@ index 0000000000000000000000000000000000000000..b3e130650e4a1e5391c53208f08cf323
 +                expiry = Clock::now() + timeout;
 +                continue;
 +            }
-+            if (std::regex_search(*line, firmware_id)) identity = *line;
++            if (reply == Reply::firmware && std::regex_search(*line, firmware_id)) result.identity = *line;
++            if (reply == Reply::input_shaper) {
++                if (std::regex_search(*line, unknown_command)) {
++                    rejected = true;
++                    continue;
++                }
++                std::string_view feature(*line);
++                if (starts_with(feature, "echo:")) feature = trim(feature.substr(5));
++                result.input_shaper |= requires_input_shaper(feature);
++            }
 +            std::smatch match;
 +            if (std::regex_search(*line, match, resend_request)) {
 +                const auto requested = parse_number(match[1].str());
@@ -1426,9 +1478,10 @@ index 0000000000000000000000000000000000000000..b3e130650e4a1e5391c53208f08cf323
 +            }
 +            if (std::regex_search(*line, print_error) && !(can_resend && std::regex_search(*line, line_error)))
 +                throw std::runtime_error(formatted(_u8L("The printer reported %1%."), *line));
-+            if (!std::regex_search(*line, acknowledgement) || (needs_identity && identity.empty())) continue;
++            if (!std::regex_search(*line, acknowledgement) || (reply == Reply::firmware && result.identity.empty())) continue;
 +            if (number && std::regex_search(*line, match, advanced_ack) && parse_number(match[1].str()) != number) continue;
-+            return {std::move(identity), {}};
++            result.input_shaper &= !rejected;
++            return result;
 +        }
 +    }
 +
@@ -1437,7 +1490,7 @@ index 0000000000000000000000000000000000000000..b3e130650e4a1e5391c53208f08cf323
 +        const auto timeout = std::regex_search(frame.command, long_command) ? motion_timeout : command_timeout;
 +        for (unsigned retry = 0; retry <= max_resends; ++retry) {
 +            await_resume();
-+            const auto result = exchange(frame.wire, frame.number, timeout, false, true);
++            const auto result = exchange(frame.wire, frame.number, timeout, Reply::numbered);
 +            if (!result.resend) return;
 +            if (*result.resend != frame.number)
 +                throw std::runtime_error(_u8L("The printer requested a different line. Streaming stopped to avoid replaying moves."));
@@ -1446,7 +1499,7 @@ index 0000000000000000000000000000000000000000..b3e130650e4a1e5391c53208f08cf323
 +            // A numbered rejection may be followed by a bare ok. The identifiable
 +            // M115 response separates it from the acknowledgment for the retry.
 +            await_resume();
-+            exchange("M115", {}, handshake_timeout, true, false);
++            exchange("M115", {}, handshake_timeout, Reply::firmware);
 +        }
 +    }
 +
@@ -1473,7 +1526,7 @@ index 0000000000000000000000000000000000000000..b3e130650e4a1e5391c53208f08cf323
 +std::size_t Session::validate(const std::filesystem::path &path)
 +{
 +    auto input = open_gcode(path);
-+    return count_gcode(input);
++    return inspect_gcode(input).count;
 +}
 +
 +std::string Session::identify() { return m_impl->identify(); }
@@ -1768,10 +1821,10 @@ index 0000000000000000000000000000000000000000..f0900fac07f8c870378ed1a471203e14
 +} // namespace Slic3r::GUI::LayerDepotMini
 diff --git a/src/slic3r/GUI/LayerDepotStreamDialog.cpp b/src/slic3r/GUI/LayerDepotStreamDialog.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..e5a79e52259b08fff9d7b6c4af8eba8d1a3aead2
+index 0000000000000000000000000000000000000000..5014f4be01d25dcb35c777f5eb8d117ea28cfd8c
 --- /dev/null
 +++ b/src/slic3r/GUI/LayerDepotStreamDialog.cpp
-@@ -0,0 +1,520 @@
+@@ -0,0 +1,525 @@
 +#include "LayerDepotStreamDialog.hpp"
 +
 +#include "I18N.hpp"
@@ -2202,12 +2255,17 @@ index 0000000000000000000000000000000000000000..e5a79e52259b08fff9d7b6c4af8eba8d
 +            } catch (const std::exception &error) {
 +                if (m_phase != Phase::Stopping) {
 +                    const bool printing = m_phase == Phase::Printing;
++                    const bool sent_job = printing && m_counts->total.load() != 0;
 +                    if (const auto session = m_connection->cancel())
 +                        session->close();
 +                    m_connection.reset();
 +                    m_phase = Phase::Idle;
-+                    show_exception(printing ? _L("USB printing stopped. Check the printer and its heaters before retrying.")
-+                                             : _L("Could not connect to an Original Prusa MINI+."), error);
++                    if (sent_job)
++                        show_exception(_L("USB printing stopped. Check the printer and its heaters before retrying."), error);
++                    else if (printing)
++                        show_exception(_L("Could not start USB printing."), error);
++                    else
++                        show_exception(_L("Could not connect to an Original Prusa MINI+."), error);
 +                }
 +            }
 +            update_controls();
@@ -2765,7 +2823,7 @@ index 0000000000000000000000000000000000000000..92edc420b1e543295960c5efd0cbd105
 +
 +} // namespace Slic3r::GUI
 diff --git a/src/slic3r/GUI/MainFrame.cpp b/src/slic3r/GUI/MainFrame.cpp
-index 7208bc673933b93658ce59269f0a5b052ac199f1..8b1e9328a882aa54340f3d81f877ab1efc32516c 100644
+index 7208bc673933b93658ce59269f0a5b052ac199f1..5f414c15a4b0e71682ac5fdaaea86a65e004b041 100644
 --- a/src/slic3r/GUI/MainFrame.cpp
 +++ b/src/slic3r/GUI/MainFrame.cpp
 @@ -68,6 +68,7 @@
@@ -2776,7 +2834,15 @@ index 7208bc673933b93658ce59269f0a5b052ac199f1..8b1e9328a882aa54340f3d81f877ab1e
  
  #include <boost/algorithm/string/predicate.hpp>
  #include <boost/log/trivial.hpp>
-@@ -735,6 +736,9 @@ DPIFrame(NULL, wxID_ANY, "", wxDefaultPosition, wxDefaultSize, BORDERLESS_FRAME_
+@@ -118,6 +119,7 @@
+ #include "UnsavedChangesDialog.hpp"
+ #include "PublishSettingsDialog.hpp"
+ #include "MsgDialog.hpp"
++#include "format.hpp"
+ #include "Notebook.hpp"
+ #include "GUI_Factories.hpp"
+ #include "NotificationManager.hpp"
+@@ -735,6 +737,9 @@ DPIFrame(NULL, wxID_ANY, "", wxDefaultPosition, wxDefaultSize, BORDERLESS_FRAME_
          //}
      #endif
  
@@ -2786,7 +2852,7 @@ index 7208bc673933b93658ce59269f0a5b052ac199f1..8b1e9328a882aa54340f3d81f877ab1e
          MarkdownTip::ExitTip();
          // Prevent queued selection/UI refresh work from running as normal during reset.
          wxGetApp().set_closing(true);
-@@ -1246,6 +1250,35 @@ void MainFrame::update_layout()
+@@ -1246,6 +1251,35 @@ void MainFrame::update_layout()
          }
  #endif
          m_tabpanel->InsertPage(prepare_pos, TAB_ID_PREPARE, m_plater, _L("Prepare"), "tab_3d_active");
@@ -2822,7 +2888,7 @@ index 7208bc673933b93658ce59269f0a5b052ac199f1..8b1e9328a882aa54340f3d81f877ab1e
          m_tabpanel->InsertPage(prepare_pos + 1, TAB_ID_PREVIEW, m_plater, _L("Preview"), "tab_preview_active");
          m_main_sizer->Add(m_tabpanel, 1, wxEXPAND | wxTOP, 0);
  
-@@ -2198,6 +2231,7 @@ const char* print_select_type_key(MainFrame::PrintSelectType type)
+@@ -2198,6 +2232,7 @@ const char* print_select_type_key(MainFrame::PrintSelectType type)
      case MainFrame::eSendToPrinter:       return "send_to_printer";
      case MainFrame::eSendToPrinterAll:    return "send_to_printer_all";
      case MainFrame::ePrintMultiMachine:   return "print_multi_machine";
@@ -2830,7 +2896,7 @@ index 7208bc673933b93658ce59269f0a5b052ac199f1..8b1e9328a882aa54340f3d81f877ab1e
      case MainFrame::eUploadGcode:         break; // Orca: no dropdown entry, never selectable
      }
      return "";
-@@ -2216,6 +2250,7 @@ wxString print_select_type_label(MainFrame::PrintSelectType type)
+@@ -2216,6 +2251,7 @@ wxString print_select_type_label(MainFrame::PrintSelectType type)
      case MainFrame::eSendToPrinter:       return _L("Send");
      case MainFrame::eSendToPrinterAll:    return _L("Send all");
      case MainFrame::ePrintMultiMachine:   return _L("Send to Multi-device");
@@ -2838,7 +2904,7 @@ index 7208bc673933b93658ce59269f0a5b052ac199f1..8b1e9328a882aa54340f3d81f877ab1e
      case MainFrame::eUploadGcode:         break; // Orca: no dropdown entry, never selectable
      }
      return _L("Print plate");
-@@ -2228,6 +2263,11 @@ std::vector<MainFrame::PrintSelectType> MainFrame::available_print_actions() con
+@@ -2228,6 +2264,11 @@ std::vector<MainFrame::PrintSelectType> MainFrame::available_print_actions() con
      const auto preset_bundle      = wxGetApp().preset_bundle;
      const bool use_printer_agents = wxGetApp().app_config->get_bool("use_printer_agents");
  
@@ -2850,7 +2916,7 @@ index 7208bc673933b93658ce59269f0a5b052ac199f1..8b1e9328a882aa54340f3d81f877ab1e
      if (preset_bundle && !preset_bundle->is_bbl_vendor() && !use_printer_agents) {
          // ThirdParty actions
          actions.push_back(eSendGcode);
-@@ -2418,6 +2458,12 @@ wxBoxSizer* MainFrame::create_side_tools()
+@@ -2418,6 +2459,12 @@ wxBoxSizer* MainFrame::create_side_tools()
  
      m_print_btn->Bind(wxEVT_BUTTON, [this](wxCommandEvent& event)
          {
@@ -2863,7 +2929,7 @@ index 7208bc673933b93658ce59269f0a5b052ac199f1..8b1e9328a882aa54340f3d81f877ab1e
              //this->m_plater->select_view_3D("Preview");
              if (m_print_select == ePrintAll || m_print_select == ePrintPlate || m_print_select == ePrintMultiMachine)
              {
-@@ -2591,6 +2637,12 @@ bool MainFrame::get_enable_print_status()
+@@ -2591,6 +2638,12 @@ bool MainFrame::get_enable_print_status()
          }
          enable = enable && !is_all_plates;
      }
@@ -2876,7 +2942,36 @@ index 7208bc673933b93658ce59269f0a5b052ac199f1..8b1e9328a882aa54340f3d81f877ab1e
      else if (m_print_select == eExportGcode)
      {
          if (!current_plate->is_slice_result_valid())
-@@ -2954,6 +3006,11 @@ wxMenu* MainFrame::generate_help_menu()
+@@ -2909,6 +2962,28 @@ wxMenu* MainFrame::generate_help_menu()
+         [](wxCommandEvent&) { wxGetApp().keyboard_shortcuts(ShortcutContext::Global); });
+     // Show Beginner's Tutorial
+     append_menu_item(helpMenu, wxID_ANY, _L("Setup Wizard"), _L("Setup Wizard"), [](wxCommandEvent &) {wxGetApp().ShowUserGuide();});
++#ifdef _WIN32
++    if (wxGetApp().is_editor())
++        append_menu_item(helpMenu, wxID_ANY, _L("Prusa MINI+ setup"), _L("MINI+ printer profiles and USB setup"),
++            [this](wxCommandEvent &) {
++                if (!Plater::supports_stream_to_printer())
++                    return;
++
++                const auto &config = wxGetApp().preset_bundle->printers.get_edited_preset().config;
++                const bool input_shaper = config.opt_string("printer_model") == "Prusa MINI IS";
++                const wxString message = format_wxstr(
++                    _L("The selected profile is %1%.\n\n"
++                       "Choose Prusa MINI for Standard or Prusa MINI IS for Input Shaper. "
++                       "Match the preset to the installed nozzle. Use the Input Shaper preset when your printer has compatible Prusa firmware.\n\n"
++                       "To update firmware, copy the official Prusa .bbf file to a USB flash drive and follow Prusa's installation guide using the printer's USB-A port.\n\n"
++                       "To stream G-code, connect the printer's micro-USB port to the computer with a USB data cable."),
++                    input_shaper ? _L("Input Shaper") : _L("Standard"));
++                MessageDialog(this, message, _L("Prusa MINI+ setup"), wxOK, wxEmptyString, _L("Open Prusa firmware guide"),
++                    [](const wxString &) {
++                        wxLaunchDefaultBrowser("https://help.prusa3d.com/article/firmware-updating-mini-mini_124784");
++                    }).ShowModal();
++            }, "", nullptr, [] { return Plater::supports_stream_to_printer(); });
++#endif
+ 
+     helpMenu->AppendSeparator();
+ 
+@@ -2954,6 +3029,11 @@ wxMenu* MainFrame::generate_help_menu()
          }, "", nullptr, []() {
              return true;
          });

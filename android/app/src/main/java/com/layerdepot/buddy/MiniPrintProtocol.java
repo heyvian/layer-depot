@@ -37,6 +37,9 @@ public final class MiniPrintProtocol implements AutoCloseable {
     private static final Pattern PRINT_ERROR = pattern("^(?:error:|echo:\\s*(?:unknown command|line too long))");
     private static final Pattern HOST_ACTION = pattern("^(?:echo:\\s*)?//\\s*action:(pause|paused|resume|resumed|cancel)\\b");
     private static final Pattern LONG_COMMAND = pattern("^(?:G *(?:4|28|29)|M *(?:0|1|109|190|303|400|600|601))(?=\\D|$)");
+    private static final String INPUT_SHAPER_FEATURE = "M *862\\.6[ \\t]*P[ \\t]*\"Input Shaper\"";
+    private static final Pattern INPUT_SHAPER_REQUIREMENT = pattern("^" + INPUT_SHAPER_FEATURE + "$");
+    private static final Pattern INPUT_SHAPER_REPORT = pattern("^(?:echo:[ \\t]*)?" + INPUT_SHAPER_FEATURE + "$");
     private static final Pattern NUMBERED_INPUT = Pattern.compile("^(N[+-]?\\d+ *(.*))\\*(\\d+)$");
     private static final Pattern COMMAND = Pattern.compile("^[GMT] *\\d+");
     private static final Pattern RESET_INPUT = Pattern.compile("^M +110(?:\\D|$)");
@@ -73,9 +76,9 @@ public final class MiniPrintProtocol implements AutoCloseable {
     public String identify() throws IOException {
         enter();
         try {
-            Response result = exchange("M115", -1, handshakeTimeout, true, false);
-            if (!MINI_ID.matcher(result.firmware).find()) throw new IOException("The USB device did not identify as a Prusa MINI or MINI+.");
-            firmware = result.firmware;
+            Response result = exchange("M115", -1, handshakeTimeout, FIRMWARE, false);
+            if (!MINI_ID.matcher(result.matchedLine).find()) throw new IOException("The USB device did not identify as a Prusa MINI or MINI+.");
+            firmware = result.matchedLine;
             return firmware;
         } catch (IOException error) {
             close();
@@ -86,10 +89,17 @@ public final class MiniPrintProtocol implements AutoCloseable {
     }
 
     public static int validate(String gcode) throws IOException {
+        return validateJob(gcode).total;
+    }
+
+    private static Validation validateJob(String gcode) throws IOException {
         GcodeCursor source = new GcodeCursor(gcode);
-        while (source.next() != null) { /* validate each frame */ }
+        boolean needsInputShaper = false;
+        for (Frame line; (line = source.next()) != null;) {
+            if (!needsInputShaper && INPUT_SHAPER_REQUIREMENT.matcher(line.command).matches()) needsInputShaper = true;
+        }
         if (source.number == 0) throw new IOException("This job has no G-code commands.");
-        return source.number;
+        return new Validation(source.number, needsInputShaper);
     }
 
     public void print(String gcode) throws IOException {
@@ -97,9 +107,11 @@ public final class MiniPrintProtocol implements AutoCloseable {
         try {
             checkOpen();
             if (firmware == null) throw new IOException("Identify a Prusa MINI over USB first.");
-            int total = validate(gcode);
+            Validation validation = validateJob(gcode);
+            if (validation.needsInputShaper) verifyInputShaper();
+            int total = validation.total;
             printing = true;
-            exchange(frame("M110 N0", 0, 0), 0, commandTimeout, false, false);
+            exchange(frame("M110 N0", 0, 0), 0, commandTimeout, null, false);
             listener.onProgress(0, total);
             GcodeCursor source = new GcodeCursor(gcode);
             for (Frame line; (line = source.next()) != null;) {
@@ -153,11 +165,23 @@ public final class MiniPrintProtocol implements AutoCloseable {
         if (closed) throw new IOException("The USB connection was closed.");
     }
 
+    private void verifyInputShaper() throws IOException {
+        try {
+            exchange("M862.6 Q", -1, handshakeTimeout, INPUT_SHAPER_REPORT, false);
+        } catch (IOException error) {
+            if (stopping || closed) throw error;
+            // An acknowledgment may still arrive after a timeout. Reconnect before sending another job.
+            close();
+            throw new IOException("The printer did not confirm Input Shaper support. "
+                + "Slice with the Standard Prusa MINI profile or update the printer firmware.", error);
+        }
+    }
+
     private void sendNumbered(Frame line) throws IOException {
         int timeout = LONG_COMMAND.matcher(line.command).find() ? longTimeout : commandTimeout;
         for (int retry = 0; retry <= MAX_RESENDS; retry++) {
             awaitResume();
-            Response response = exchange(line.wire, line.number, timeout, false, true);
+            Response response = exchange(line.wire, line.number, timeout, null, true);
             if (response.resend < 0) return;
             if (response.resend != line.number) {
                 throw new IOException("Printer requested line " + response.resend + " while receiving line " + line.number
@@ -167,7 +191,7 @@ public final class MiniPrintProtocol implements AutoCloseable {
             // Buddy can append a bare ok to a resend request. Identify the reply
             // to an unnumbered M115 before retrying the rejected numbered frame.
             awaitResume();
-            exchange("M115", -1, handshakeTimeout, true, false);
+            exchange("M115", -1, handshakeTimeout, FIRMWARE, false);
         }
     }
 
@@ -179,13 +203,14 @@ public final class MiniPrintProtocol implements AutoCloseable {
         }
     }
 
-    private Response exchange(String wire, int number, int timeout, boolean requireFirmware, boolean canResend) throws IOException {
+    private Response exchange(String wire, int number, int timeout, Pattern expectedResponse, boolean canResend) throws IOException {
         synchronized (writerLock) {
             checkOpen();
             transport.write((wire + "\n").getBytes(StandardCharsets.UTF_8));
         }
         listener.onLog(false, wire);
         long expiry = deadline(timeout);
+        boolean featureQuery = expectedResponse == INPUT_SHAPER_REPORT;
         String detected = null;
         for (;;) {
             String line = readLine(paused ? deadline(POLL_TIMEOUT) : expiry);
@@ -197,9 +222,9 @@ public final class MiniPrintProtocol implements AutoCloseable {
                 expiry = deadline(timeout);
                 continue;
             }
-            if (FIRMWARE.matcher(line).find()) detected = line;
+            if (expectedResponse != null && expectedResponse.matcher(line).find()) detected = line;
             if (KEEPALIVE.matcher(line).find()) {
-                expiry = deadline(timeout);
+                if (!featureQuery) expiry = deadline(timeout);
                 continue;
             }
             Matcher resend = RESEND.matcher(line);
@@ -210,7 +235,7 @@ public final class MiniPrintProtocol implements AutoCloseable {
             if (PRINT_ERROR.matcher(line).find() && !(canResend && LINE_ERROR.matcher(line).find())) {
                 throw new IOException("Printer reported " + line);
             }
-            if (!ACK.matcher(line).find() || (requireFirmware && detected == null)) continue;
+            if (!ACK.matcher(line).find() || (expectedResponse != null && detected == null)) continue;
             Matcher advanced = ADVANCED_ACK.matcher(line);
             if (number >= 0 && advanced.find() && parseNumber(advanced.group(1), "Invalid acknowledgment number.") != number) continue;
             return new Response(detected, -1);
@@ -301,10 +326,20 @@ public final class MiniPrintProtocol implements AutoCloseable {
     }
 
     private static final class Response {
-        final String firmware;
+        final String matchedLine;
         final int resend;
 
-        Response(String firmware, int resend) { this.firmware = firmware; this.resend = resend; }
+        Response(String matchedLine, int resend) { this.matchedLine = matchedLine; this.resend = resend; }
+    }
+
+    private static final class Validation {
+        final int total;
+        final boolean needsInputShaper;
+
+        Validation(int total, boolean needsInputShaper) {
+            this.total = total;
+            this.needsInputShaper = needsInputShaper;
+        }
     }
 
     private static final class Frame {

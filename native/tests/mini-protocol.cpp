@@ -125,6 +125,59 @@ int main(int argc, char **argv)
         assert(fake->dead);
     }
 
+    std::cerr << "Input Shaper capability and acknowledgment before motion\n";
+    const auto feature_job = file("input-shaper.gcode", "G28\nM862.6 P\"Input shaper\" ; resolved profile requirement\nG1 X10\n");
+    const std::string numbered_feature = "N32 m862.6 p\"INPUT SHAPER\"";
+    unsigned feature_checksum = 0;
+    for (const unsigned char value : numbered_feature) feature_checksum ^= value;
+    const auto numbered_job = file("numbered-input-shaper.gcode", numbered_feature + "*" + std::to_string(feature_checksum) + "\nG28\n");
+    for (const auto &input : {feature_job, numbered_job}) {
+        auto port = std::make_unique<Fake>();
+        auto *fake = port.get();
+        fake->answer = [](Fake &self, const auto &line) {
+            if (line != "M862.6 Q") self.ack(line);
+        };
+        Session printer(std::move(port));
+        printer.identify();
+        auto active = std::async(std::launch::async, [&] { printer.print(input); });
+        assert(fake->wait_for_wire(2));
+        assert(fake->sent[1] == "M862.6 Q");
+        fake->reply(input == feature_job ? "echo:  M862.6 P\"Input shaper\"\r\n" : "echo:  M862.6 P\"Input Shaper\"\n");
+        assert(active.wait_for(20ms) == std::future_status::timeout);
+        {
+            std::lock_guard access(fake->lock);
+            assert(fake->sent.size() == 2);
+        }
+        fake->reply("ok\n");
+        assert(active.wait_for(2s) == std::future_status::ready);
+        active.get();
+        assert(fake->sent[2].find("N0 M110 N0*") == 0);
+        if (input == numbered_job) assert(fake->sent[3].find("N1 M862.6 P\"INPUT SHAPER\"*") == 0);
+    }
+
+    std::cerr << "older firmware and unrelated capabilities never start an Input Shaper job\n";
+    for (const std::string reply : {"echo:Unknown command: \"M862.6 Q\"\nok\n", "echo:  M862.6 P\"MMU\"\nok\n", "ok\n"}) {
+        auto port = std::make_unique<Fake>();
+        auto *fake = port.get();
+        fake->answer = [&](Fake &self, const auto &line) {
+            if (line == "M862.6 Q") self.reply(reply);
+            else self.ack(line);
+        };
+        Session printer(std::move(port));
+        printer.identify();
+        const auto error = failure([&] { printer.print(feature_job); });
+        assert(error.find("Standard MINI profile") != std::string::npos);
+        assert(error.find("official MINI+ firmware") != std::string::npos);
+        assert(fake->sent.size() == 2);
+        assert(fake->sent[1] == "M862.6 Q");
+
+        // Firmware upgrade hints and comments alone do not trigger the probe.
+        const auto standard = file("standard-mini.gcode", "; M862.6 P\"Input Shaper\"\nM115 U6.4.0+11974\nG28\n");
+        printer.print(standard);
+        assert(fake->sent[2].find("N0 M110 N0*") == 0);
+        assert(fake->sent[3].find("N1 M115 U6.4.0+11974*") == 0);
+    }
+
     std::cerr << "explicit resend, acknowledgement, drain\n";
     {
         auto port = std::make_unique<Fake>();
