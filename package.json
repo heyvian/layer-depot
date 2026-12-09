@@ -1,0 +1,29 @@
+{
+  "name": "layer-depot",
+  "productName": "Layer Depot",
+  "version": "0.1.0",
+  "description": "OrcaSlicer, MINI+ USB printing and experimental 3D toolpaths in one Windows workspace.",
+  "author": "Layer Depot contributors",
+  "private": true,
+  "type": "module",
+  "main": "desktop/main.cjs",
+  "scripts": {
+    "test": "node --test tests/*.test.js",
+    "build": "node scripts/build.mjs",
+    "start": "npm run build && electron .",
+    "package:windows": "node scripts/bundle-orca.mjs && npm run build && electron-builder --config electron-builder.yml --win"
+  },
+  "dependencies": {
+    "fflate": "0.8.2",
+    "busboy": "1.6.0"
+  },
+  "devDependencies": {
+    "electron": "45.7.0",
+    "electron-builder": "26.18.0",
+    "extract-zip": "2.0.1"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "license": "AGPL-3.0-only"
+}

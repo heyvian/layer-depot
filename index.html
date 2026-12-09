@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f7f6f2">
+  <meta name="description" content="A Windows slicing and 3D toolpath workspace for the Prusa MINI+.">
+  <title>Layer Depot — Prusa MINI+ workspace</title>
+  <link rel="icon" href="./assets/layerform.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./styles.css">
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="header-inner">
+      <div class="brand" aria-label="Layer Depot">
+        <img src="./assets/layerform.svg" width="35" height="35" alt="">
+        <span>Layer Depot<span class="brand-dot">.</span></span>
+      </div>
+      <nav id="mode-tabs" class="mode-tabs" aria-label="Workspace mode">
+        <button type="button" data-mode="orca" aria-pressed="false"><i data-icon="layers"></i> OrcaSlicer</button>
+        <button type="button" data-mode="slice" aria-pressed="true"><i data-icon="usb"></i> USB Print</button>
+        <button type="button" data-mode="lab" aria-pressed="false"><i data-icon="wave"></i> Path Lab</button>
+      </nav>
+      <div class="header-tools">
+        <button class="icon-button help-button" id="help" type="button" title="Help" aria-label="Help"><i data-icon="help"></i></button>
+        <button type="button" class="button connect-button" id="connection"><span class="connection-dot"></span><i data-icon="usb"></i><span id="connection-label">Connect USB</span></button>
+      </div>
+    </div>
+  </header>
+
+  <main class="orca-workspace" id="orca-workspace" hidden aria-label="OrcaSlicer">
+    <div id="orca-stage" class="orca-stage">
+      <div id="orca-loading" role="status">
+        <div class="plate-icon"><i data-icon="layers"></i></div>
+        <h1 id="orca-stage-title">Opening OrcaSlicer</h1>
+        <p id="orca-stage-description">Loading the built-in slicer and MINI+ USB profile.</p>
+      </div>
+    </div>
+  </main>
+
+  <main class="workspace" id="print-workspace">
+    <section class="workspace-heading" aria-labelledby="page-title">
+      <div>
+        <h1 id="page-title">Print workspace</h1>
+        <p id="page-description">Slice models, preview toolpaths, and print over USB.</p>
+      </div>
+      <div class="workspace-actions">
+        <button type="button" class="button subtle" id="sample"><i data-icon="cube"></i><span id="sample-label">Sample model</span></button>
+        <button type="button" class="button" id="import"><i data-icon="upload"></i><span id="import-label">Import file</span></button>
+        <input type="file" id="file" hidden>
+      </div>
+    </section>
+
+    <div class="workspace-grid">
+      <div class="preview-column">
+        <section class="card build-card" aria-labelledby="plate-title">
+          <header class="card-header">
+            <div class="plate-heading">
+              <div class="plate-icon"><i data-icon="cube"></i></div>
+              <div><h2 id="plate-title">Build plate</h2><p id="file-label" title="Sample model">Calibration puck</p></div>
+            </div>
+            <div class="segmented" id="preview-tabs" aria-label="Preview type">
+              <button type="button" data-preview="model" aria-pressed="false">Model</button>
+              <button type="button" data-preview="toolpaths" aria-pressed="true">Toolpaths</button>
+            </div>
+          </header>
+          <div class="canvas-wrap" id="drop-zone">
+            <canvas id="plate" aria-label="Interactive build plate. Drag to orbit, right-drag to pan, and scroll to zoom."></canvas>
+            <div id="view-indicator" class="view-indicator"><i data-icon="cube"></i><span>3D VIEW</span></div>
+            <div class="view-tools" aria-label="Build plate controls">
+              <button type="button" class="icon-button" id="view-toggle" title="Switch to top view" aria-label="Switch to top view"><i data-icon="top"></i></button>
+              <button type="button" class="icon-button" id="fit-view" title="Fit to view" aria-label="Fit to view"><i data-icon="focus"></i></button>
+              <span class="view-divider"></span>
+              <button type="button" class="icon-button" id="zoom-in" title="Zoom in" aria-label="Zoom in"><i data-icon="plus"></i></button>
+              <button type="button" class="icon-button" id="zoom-out" title="Zoom out" aria-label="Zoom out"><i data-icon="minus"></i></button>
+            </div>
+            <div class="legend" id="legend" aria-label="Visible toolpaths">
+              <button type="button" data-visibility="perimeter" aria-pressed="true"><span class="legend-dot wall"></span>Walls</button>
+              <button type="button" data-visibility="infill" aria-pressed="true"><span class="legend-dot fill"></span>Infill</button>
+              <button type="button" data-visibility="experimental" aria-pressed="true" hidden><span class="legend-dot path"></span>Extrusion</button>
+              <button type="button" data-visibility="travel" aria-pressed="false"><span class="legend-dot travel"></span>Travel</button>
+            </div>
+            <div class="drop-overlay" id="drop-overlay" hidden><i data-icon="upload"></i><span>Drop a file to import</span></div>
+            <div class="viewport-notice" id="viewport-notice" hidden></div>
+          </div>
+          <div class="layer-bar">
+            <button type="button" class="icon-button play-button" id="play" aria-label="Play layers" title="Play layers"><i data-icon="play"></i></button>
+            <label for="layer-slider"><span id="layer-prefix">Layer</span> <strong id="layer-current">0</strong><span id="layer-total"> / 0</span></label>
+            <input id="layer-slider" type="range" min="0" max="1" value="0" step="1" aria-label="Visible print layer" disabled>
+            <output id="layer-z" for="layer-slider">—</output>
+          </div>
+        </section>
+
+        <section class="metrics card" aria-label="Print estimates">
+          <div class="metric"><div class="metric-icon"><i data-icon="clock"></i></div><div><span>Print time</span><strong id="metric-time">—</strong></div></div>
+          <div class="metric"><div class="metric-icon"><i data-icon="spool"></i></div><div><span>Filament</span><strong id="metric-filament">—</strong></div></div>
+          <div class="metric"><div class="metric-icon"><i data-icon="layers"></i></div><div><span id="metric-layer-label">Layers</span><strong id="metric-layers">—</strong></div></div>
+        </section>
+      </div>
+
+      <aside class="card settings-card" aria-labelledby="settings-title">
+        <header class="card-header settings-header">
+          <div><h2 id="settings-title">Print settings</h2><p id="settings-subtitle">Prusa MINI+ profile</p></div>
+          <button type="button" class="icon-button reset-button" id="reset-settings" aria-label="Reset settings" title="Reset settings"><i data-icon="reset"></i></button>
+        </header>
+        <div class="settings-body" id="settings-body"></div>
+        <div class="job-feedback" id="job-feedback" hidden aria-live="polite"></div>
+        <div class="job-actions">
+          <button type="button" class="button primary" id="run"><i data-icon="slice"></i><span id="run-label">Slice model</span></button>
+          <div class="secondary-actions">
+            <button type="button" class="button" id="export" disabled><i data-icon="download"></i> Export G-code</button>
+            <button type="button" class="button" id="stream" disabled><i data-icon="send"></i> Stream job</button>
+          </div>
+          <button type="button" class="button subtle" id="export-paths" hidden><i data-icon="download"></i> Export XYZ paths</button>
+        </div>
+      </aside>
+    </div>
+
+    <footer class="workspace-footer">
+      <span><i data-icon="grid"></i>180 × 180 × 180 mm build volume</span>
+      <span id="footer-status"><span class="connection-dot"></span>USB disconnected</span>
+    </footer>
+  </main>
+
+  <dialog id="printer-dialog" class="dialog">
+    <div class="dialog-heading"><div><h2>USB connection</h2><p>Prusa MINI+ serial console</p></div><button class="icon-button" type="button" data-close aria-label="Close"><i data-icon="close"></i></button></div>
+    <div class="dialog-content">
+      <p id="serial-status">Connect the printer’s micro-USB data port to this computer, then choose its serial device.</p>
+      <div id="stream-startup" hidden></div>
+      <div class="serial-picker" id="serial-picker" hidden>
+        <label for="serial-ports">USB serial device</label>
+        <select id="serial-ports" aria-describedby="serial-picker-hint"></select>
+        <p id="serial-picker-hint"></p>
+        <div class="serial-actions">
+          <button type="button" class="button primary" id="serial-choose">Connect selected device</button>
+          <button type="button" class="button" id="serial-cancel">Cancel</button>
+        </div>
+      </div>
+      <div class="serial-progress" id="serial-progress" hidden><progress max="100" value="0" id="stream-progress"></progress><output id="stream-status"></output></div>
+      <pre class="serial-log" id="serial-log" aria-label="Recent serial messages">Waiting for printer connection.</pre>
+      <div class="serial-actions">
+        <button type="button" class="button primary" id="serial-connect"><i data-icon="usb"></i> Choose USB device</button>
+        <button type="button" class="button primary" id="serial-start" hidden><i data-icon="send"></i> Start printing</button>
+        <button type="button" class="button" id="serial-disconnect" hidden>Disconnect</button>
+        <button type="button" class="button danger" id="serial-stop" hidden>Emergency stop</button>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog id="help-dialog" class="dialog">
+    <div class="dialog-heading"><div><h2>Using Layer Depot</h2><p>Slicing, 3D toolpaths and USB printing</p></div><button class="icon-button" type="button" data-close aria-label="Close"><i data-icon="close"></i></button></div>
+    <div class="dialog-content help-content">
+      <h3>Slice and start a USB print</h3><p>Open your model in the OrcaSlicer workspace and choose the MINI+ USB printer profile. Slice the plate and use OrcaSlicer’s Print command. The job opens in USB Print for review. You can also open an existing G-code file there.</p>
+      <h3>Work in three axes</h3><p>Path Lab generates wavy and conformal paths, follows a mesh surface, or reads XYZ points and Bézier curves in millimeters. The collision estimate checks previously deposited material using the toolhead dimensions you provide.</p>
+      <h3>Connect your printer</h3><p>Plug into the MINI+ micro-USB port with a data cable. Choose its COM port and keep Layer Depot and Windows awake while streaming.</p>
+    </div>
+  </dialog>
+
+  <div id="toast" class="toast" role="status" hidden></div>
+</body>
+</html>

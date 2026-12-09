@@ -1,0 +1,38 @@
+appId: com.layerform.mini
+productName: Layer Depot
+directories:
+  output: release
+files:
+  - desktop/**
+  - '!desktop/OrcaWindow.ps1'
+  - dist/**
+  - package.json
+extraFiles:
+  - README.md
+  - LICENSE
+  - from: vendor
+    to: vendor
+    filter:
+      - '*.txt'
+extraResources:
+  - from: desktop/OrcaWindow.ps1
+    to: OrcaWindow.ps1
+  - from: build/orca-runtime
+    to: orca
+asar: true
+npmRebuild: false
+artifactName: Layer-Depot-${version}-${arch}.${ext}
+win:
+  icon: assets/layerform.ico
+  target:
+    - target: nsis
+      arch: x64
+    - target: zip
+      arch: x64
+nsis:
+  artifactName: Layer-Depot-${version}-${arch}-Setup.${ext}
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+portable:
+  artifactName: Layer-Depot-${version}-${arch}-Portable.${ext}

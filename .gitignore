@@ -1,0 +1,9 @@
+dist/
+release/
+build/orca-runtime/
+.layerform-build-*/
+node_modules/
+release/
+__pycache__/
+*.pyc
+build/

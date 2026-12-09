@@ -1,0 +1,66 @@
+name: Build Layer Depot for Windows
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '23 7 * * 1'
+  workflow_dispatch:
+    inputs:
+      upstream_latest:
+        description: Build with the latest stable OrcaSlicer release
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: windows-latest
+    env:
+      ORCA_BUILD: ${{ (github.event_name == 'schedule' || inputs.upstream_latest) && 'latest' || 'pinned' }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - name: Stage OrcaSlicer runtime
+        shell: pwsh
+        run: |
+          if ($env:ORCA_BUILD -eq "latest") {
+            node scripts/bundle-orca.mjs --latest
+          } else {
+            node scripts/bundle-orca.mjs
+          }
+          exit $LASTEXITCODE
+      - run: npm run build
+      - run: npm exec -- electron-builder --config electron-builder.yml --win --publish never
+      - name: Verify the packaged Windows app and embedded OrcaSlicer
+        shell: pwsh
+        run: |
+          $executable = (Resolve-Path "release/win-unpacked/Layer Depot.exe").Path
+          $stdout = Join-Path $PWD "release/smoke-stdout.txt"
+          $stderr = Join-Path $PWD "release/smoke-stderr.txt"
+          $process = Start-Process -FilePath $executable -ArgumentList "--smoke-test" -PassThru -WindowStyle Normal -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+          try {
+            if (!$process.WaitForExit(120000)) {
+              $process.Kill($true)
+              throw "Layer Depot did not verify the embedded OrcaSlicer window within 120 seconds."
+            }
+            if ($process.ExitCode -ne 0) {
+              throw "Layer Depot smoke test exited with code $($process.ExitCode)."
+            }
+          } finally {
+            Get-Content $stdout, $stderr -ErrorAction SilentlyContinue
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Layer-Depot-Windows-x64-${{ env.ORCA_BUILD }}-orca
+          path: |
+            release/*.exe
+            release/*.zip
+          if-no-files-found: error
