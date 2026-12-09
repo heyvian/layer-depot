@@ -186,6 +186,13 @@ input[type="range"]:disabled { opacity: .4; cursor: default; }
 .dialog-content p { font-size: 13px; line-height: 1.55; color: #5d594e; }
 .serial-log { min-height: 100px; max-height: 205px; padding: 12px; overflow: auto; margin: 13px 0; border-radius: 8px; background: #f4f0e6; color: #413a2f; font: 11px/1.55 ui-monospace, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
 .serial-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.connection-targets { width: fit-content; margin-bottom: 12px; }
+.buddy-pair { display: grid; gap: 10px; margin-bottom: 10px; }
+.buddy-pair .button { justify-self: start; }
+.buddy-actions { margin-top: 12px; }
+.update-notice { color: var(--accent); }
+.update-settings { margin-top: 14px; padding-top: 13px; border-top: 1px solid var(--line); }
+.update-settings .serial-actions { margin-top: 8px; }
 .serial-picker { display: grid; gap: 8px; margin-top: 14px; padding: 11px; border: 1px solid var(--line); border-radius: 8px; background: var(--field); }
 .serial-picker label { font-size: 12px; font-weight: 650; }
 .serial-picker select { width: 100%; min-height: 35px; border: 1px solid var(--line); border-radius: 7px; padding: 5px 8px; background: var(--paper); color: var(--ink); }

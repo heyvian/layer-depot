@@ -11,6 +11,7 @@ const rendererFiles = [
   'index.html',
   'styles.css',
   'app.js',
+  'buddy-controls.js',
   'assets',
   'viewport.js',
   'slicer.js',

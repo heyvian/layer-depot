@@ -3,6 +3,7 @@ import { createSampleMesh, meshToStl, parseMesh, sliceMesh } from './slicer.js';
 import { planExperimentalAsync } from './experimental.js';
 import { inspectPrinterStartup, parseGcodeAsync } from './gcode.js';
 import { PrinterSerial } from './serial.js';
+import { BuddyControls } from './buddy-controls.js';
 
 const iconPaths = {
   layers: '<path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3 12 9 5 9-5M3 16l9 5 9-5"/>',
@@ -697,21 +698,46 @@ function setSerialStatus(message) {
 
 let selectedJob = null;
 let portRequest = null;
+let printerTarget = 'usb';
+const buddy = new BuddyControls(desktop?.buddy, {
+  job: () => selectedJob,
+  onSent(job) {
+    if (selectedJob === job) selectedJob = null;
+    showPrintReview();
+    showToast('G-code sent to the Android phone.');
+  },
+  onChange: refreshConnection,
+});
 
-function refreshSerial() {
+function refreshConnection() {
   const { connected, busy, phase } = printer;
-  find('connection').classList.toggle('is-connected', connected);
-  find('connection').classList.toggle('is-busy', busy);
+  const usingPhone = printerTarget === 'buddy';
+  const targetConnected = usingPhone ? buddy.online : connected;
+  const targetBusy = usingPhone ? buddy.printing || Boolean(buddy.working) : busy;
+  find('connection').classList.toggle('is-connected', targetConnected);
+  find('connection').classList.toggle('is-busy', targetBusy);
   const footer = find('footer-status');
-  footer.classList.toggle('is-connected', connected);
-  footer.classList.toggle('is-busy', busy);
+  footer.classList.toggle('is-connected', targetConnected);
+  footer.classList.toggle('is-busy', targetBusy);
   const footerMessages = {
     connecting: 'Connecting over USB', streaming: 'Streaming over USB',
     paused: 'Print paused on the MINI+', stopping: 'Sending emergency stop', disconnecting: 'Disconnecting USB',
     connected: 'Prusa MINI+ connected', disconnected: 'USB disconnected',
   };
-  find('connection-label').textContent = phase === 'streaming' ? 'Printing' : phase === 'paused' ? 'Paused' : connected ? 'USB connected' : 'Connect USB';
-  footer.lastChild.textContent = footerMessages[phase] ?? 'USB active';
+  if (usingPhone) {
+    find('connection-label').textContent = buddy.online && buddy.printing ? 'Printing via Android'
+      : buddy.online ? 'Android paired' : 'Connect printer';
+    footer.lastChild.textContent = buddy.online ? (buddy.printing ? 'Printing via Android USB'
+      : buddy.status.usbConnected ? 'MINI+ connected via Android' : 'Android paired') : 'Android disconnected';
+  } else {
+    find('connection-label').textContent = phase === 'streaming' ? 'Printing' : phase === 'paused' ? 'Paused' : connected ? 'USB connected' : 'Connect printer';
+    footer.lastChild.textContent = footerMessages[phase] ?? 'USB active';
+  }
+}
+
+function refreshSerial() {
+  const { connected, busy, phase } = printer;
+  refreshConnection();
   find('serial-connect').hidden = connected;
   find('serial-connect').disabled = busy || !PrinterSerial.supported;
   find('serial-disconnect').hidden = !connected;
@@ -725,6 +751,25 @@ function refreshSerial() {
   updateControls();
 }
 
+function showPrintReview() {
+  const startupReport = find('stream-startup');
+  startupReport.hidden = !selectedJob?.startup;
+  if (!startupReport.hidden) showStartup(startupReport, selectedJob.startup);
+  buddy.render();
+}
+
+function changePrinterTarget(target) {
+  if (target !== 'usb' && target !== 'buddy') return;
+  printerTarget = target;
+  find('serial-panel').hidden = target !== 'usb';
+  find('buddy-panel').hidden = target !== 'buddy';
+  for (const button of find('connection-targets').querySelectorAll('[data-printer-target]')) {
+    button.setAttribute('aria-pressed', String(button.dataset.printerTarget === target));
+  }
+  refreshConnection();
+  buddy.render();
+}
+
 function openPrinter() {
   if (!PrinterSerial.supported) setSerialStatus('USB printing is available in the Layer Depot Windows app.');
   else if (printer.connected && !printer.busy) {
@@ -732,9 +777,7 @@ function openPrinter() {
       ? `Ready to print ${selectedJob.name}. Verify the MINI+ is idle and the plate is clear.`
       : 'MINI+ identified. Choose Stream job from the workspace to print the active G-code.');
   }
-  const startupReport = find('stream-startup');
-  startupReport.hidden = !selectedJob?.startup;
-  if (!startupReport.hidden) showStartup(startupReport, selectedJob.startup);
+  showPrintReview();
   refreshSerial();
   const dialog = find('printer-dialog');
   if (!dialog.open) {
@@ -770,6 +813,7 @@ async function streamJob() {
   find('stream-progress').value = 0;
   find('stream-status').textContent = 'Preparing the serial job…';
   try {
+    await desktop?.updates?.usbPrinting(true);
     await printer.stream(gcode);
     find('stream-progress').value = 100;
     find('stream-status').textContent = 'All commands acknowledged and printer motion finished.';
@@ -777,7 +821,9 @@ async function streamJob() {
     showToast('Streaming finished.');
   } catch (error) {
     find('stream-status').textContent = 'Streaming ended before completion.';
-    setSerialStatus(error.message);
+    setSerialStatus(desktopError(error));
+  } finally {
+    await desktop?.updates?.usbPrinting(false).catch(() => {});
   }
   refreshSerial();
 }
@@ -889,11 +935,47 @@ find('layer-slider').addEventListener('input', (event) => {
   showLayer(event.target.value);
 });
 
-find('help').addEventListener('click', () => {
+function openHelp() {
   find('help-dialog').showModal();
   refreshOrcaBounds();
-});
+}
+
+find('help').addEventListener('click', openHelp);
+find('update-notice').addEventListener('click', openHelp);
+const updates = desktop?.updates;
+if (updates) {
+  find('update-settings').hidden = false;
+  function updateStatus(status) {
+    const { phase, version, progress, message, previousFailure } = status;
+    const messages = {
+      idle: 'The portable app checks for updates automatically.',
+      checking: 'Checking GitHub for updates…',
+      'up-to-date': 'Layer Depot is up to date.',
+      available: `Layer Depot ${version} is available.`,
+      downloading: `Downloading Layer Depot ${version}… ${progress ?? 0}%`,
+      ready: `Layer Depot ${version} will install after this app closes.`,
+      applying: 'Preparing to install the update…',
+    };
+    find('update-status').textContent = message || previousFailure || messages[phase] || 'Update status unavailable.';
+    find('update-check').hidden = phase === 'unsupported' || phase === 'ready' || phase === 'applying';
+    find('update-check').disabled = phase === 'checking' || phase === 'downloading';
+    find('update-notice').hidden = phase !== 'ready';
+    find('update-restart').hidden = phase !== 'ready';
+  }
+  updates.onState(updateStatus);
+  updates.status().then(updateStatus).catch((error) => showToast(desktopError(error)));
+  find('update-check').addEventListener('click', () => {
+    updates.check().then(updateStatus).catch((error) => showToast(desktopError(error)));
+  });
+  find('update-restart').addEventListener('click', () => {
+    updates.restart().catch((error) => showToast(desktopError(error)));
+  });
+}
 find('connection').addEventListener('click', openPrinter);
+find('connection-targets').addEventListener('click', (event) => {
+  const button = event.target.closest('[data-printer-target]');
+  if (button) changePrinterTarget(button.dataset.printerTarget);
+});
 for (const button of document.querySelectorAll('[data-close]')) {
   button.addEventListener('click', () => button.closest('dialog').close());
 }

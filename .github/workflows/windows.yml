@@ -1,4 +1,4 @@
-name: Build Layer Depot for Windows
+name: Build and release Layer Depot
 
 on:
   push:
@@ -39,6 +39,7 @@ jobs:
           }
           exit $LASTEXITCODE
       - run: npm run build
+      - run: node scripts/fix-portable-nsis.mjs
       - name: Package Layer Depot
         shell: pwsh
         run: |
@@ -47,40 +48,72 @@ jobs:
             if ($env:GITHUB_REF_NAME -ne "v$version") {
               throw "The release tag must match package.json version $version."
             }
-            npm exec -- electron-builder --config electron-builder.yml --win portable --x64 --publish never
-          } else {
-            npm exec -- electron-builder --config electron-builder.yml --win --publish never
           }
+          npm exec -- electron-builder --config electron-builder.yml --win portable zip --x64 --publish never
           exit $LASTEXITCODE
-      - name: Verify the packaged Windows app and embedded OrcaSlicer
+      - name: Verify the unpacked app and portable EXE display OrcaSlicer
         shell: pwsh
         run: |
-          $executable = (Resolve-Path "release/win-unpacked/Layer Depot.exe").Path
-          $stdout = Join-Path $PWD "release/smoke-stdout.txt"
-          $stderr = Join-Path $PWD "release/smoke-stderr.txt"
-          $process = Start-Process -FilePath $executable -ArgumentList "--smoke-test" -PassThru -WindowStyle Normal -RedirectStandardOutput $stdout -RedirectStandardError $stderr
-          try {
-            if (!$process.WaitForExit(120000)) {
-              $process.Kill($true)
-              throw "Layer Depot did not verify the embedded OrcaSlicer window within 120 seconds."
+          function Invoke-LayerDepotSmoke([string] $Name, [string] $Executable) {
+            $testRoot = Join-Path $env:RUNNER_TEMP "layer-depot-$Name-$([guid]::NewGuid().ToString('N'))"
+            $null = New-Item -ItemType Directory -Path $testRoot
+            $stdout = Join-Path $testRoot "stdout.txt"
+            $stderr = Join-Path $testRoot "stderr.txt"
+            $marker = Join-Path $testRoot "visible.txt"
+            $previousTemp = $env:TEMP
+            $previousTmp = $env:TMP
+            $previousMarker = $env:LAYER_DEPOT_SMOKE_MARKER
+            try {
+              $env:TEMP = $testRoot
+              $env:TMP = $testRoot
+              $env:LAYER_DEPOT_SMOKE_MARKER = $marker
+              $process = Start-Process -FilePath $Executable -ArgumentList "--smoke-test" -PassThru -WindowStyle Normal -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+              if (!$process.WaitForExit(150000)) {
+                $process.Kill($true)
+                throw "The $Name app did not display the embedded OrcaSlicer window within 150 seconds."
+              }
+              if ($process.ExitCode -ne 0) {
+                throw "The $Name app smoke test exited with code $($process.ExitCode)."
+              }
+              if (!(Test-Path -LiteralPath $marker -PathType Leaf) -or (Get-Item -LiteralPath $marker).Length -eq 0) {
+                throw "The $Name app exited without confirming that the OrcaSlicer pane was visible."
+              }
+              Get-Content -LiteralPath $marker
+            } finally {
+              $env:TEMP = $previousTemp
+              $env:TMP = $previousTmp
+              $env:LAYER_DEPOT_SMOKE_MARKER = $previousMarker
+              Get-Content $stdout, $stderr -ErrorAction SilentlyContinue
             }
-            if ($process.ExitCode -ne 0) {
-              throw "Layer Depot smoke test exited with code $($process.ExitCode)."
-            }
-          } finally {
-            Get-Content $stdout, $stderr -ErrorAction SilentlyContinue
           }
+
+          $unpacked = (Resolve-Path "release/win-unpacked/Layer Depot.exe").Path
+          $portable = @(Get-ChildItem release -Filter "*-x64-Portable.exe" -File)
+          if ($portable.Count -ne 1) {
+            throw "Expected exactly one Windows x64 portable EXE."
+          }
+          Invoke-LayerDepotSmoke "unpacked" $unpacked
+          Invoke-LayerDepotSmoke "portable" ($portable[0].FullName)
+      - name: Verify the Windows portable update swap
+        shell: pwsh
+        run: |
+          $portable = Get-ChildItem release -Filter "*-x64-Portable.exe" -File | Select-Object -First 1
+          ./tests/updater-swap.ps1 -PortablePath $portable.FullName
       - uses: actions/upload-artifact@v4
         with:
           name: Layer-Depot-Windows-x64-${{ env.ORCA_BUILD }}-orca
           path: |
-            release/*.exe
-            release/*.zip
+            release/*-x64-Portable.exe
+            release/*-x64.zip
           if-no-files-found: error
 
+  android:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    uses: ./.github/workflows/android.yml
+
   publish:
-    if: github.ref_type == 'tag'
-    needs: package
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: [package, android]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -88,17 +121,32 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: Layer-Depot-Windows-x64-pinned-orca
-          path: release
-      - name: Publish portable Windows EXE
+          path: release/windows
+      - uses: actions/download-artifact@v4
+        with:
+          name: Layer-Depot-Buddy-Android
+          path: release/android
+      - name: Publish Windows and Android apps
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ github.ref_name }}
         run: |
+          set -euo pipefail
           shopt -s nullglob
-          assets=(release/*-Portable.exe)
-          if [[ ${#assets[@]} -ne 1 ]]; then
-            echo "Expected one Windows portable EXE."
+          portable=(release/windows/*-x64-Portable.exe)
+          zip=(release/windows/*-x64.zip)
+          apk=release/android/Layer-Depot-Buddy-Android.apk
+          if [[ ${#portable[@]} -ne 1 || ${#zip[@]} -ne 1 || ! -s "$apk" ]]; then
+            echo "Expected a Windows portable EXE, Windows ZIP, and Android APK." >&2
             exit 1
           fi
-          gh release upload "$RELEASE_TAG" "${assets[0]}" --repo "$GITHUB_REPOSITORY"
+          if draft=$(gh release view "$RELEASE_TAG" --json isDraft --jq '.isDraft' --repo "$GITHUB_REPOSITORY"); then
+            if [[ "$draft" != true ]]; then
+              echo "Release $RELEASE_TAG is already published." >&2
+              exit 1
+            fi
+          else
+            gh release create "$RELEASE_TAG" --verify-tag --draft --title "Layer Depot $RELEASE_TAG" --generate-notes --repo "$GITHUB_REPOSITORY"
+          fi
+          gh release upload "$RELEASE_TAG" "${portable[0]}" "${zip[0]}" "$apk" --clobber --repo "$GITHUB_REPOSITORY"
           gh release edit "$RELEASE_TAG" --draft=false --repo "$GITHUB_REPOSITORY"

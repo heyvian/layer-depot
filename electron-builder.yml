@@ -36,3 +36,5 @@ nsis:
   createDesktopShortcut: true
 portable:
   artifactName: Layer-Depot-${version}-${arch}-Portable.${ext}
+  unpackDirName: true
+  splashImage: assets/portable-startup.bmp

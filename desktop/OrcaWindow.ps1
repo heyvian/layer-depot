@@ -315,11 +315,27 @@ public static class LayerformOrcaWindow
         if (right <= left || bottom <= top) return false;
         width = right - left;
         height = bottom - top;
-        SetWindowPos(child, IntPtr.Zero, 0, 0, width, height,
-            SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS | SWP_SHOWWINDOW);
-        SetWindowPos(host, IntPtr.Zero, left, top, width, height,
-            SWP_NOACTIVATE | SWP_SHOWWINDOW | SWP_NOOWNERZORDER);
+        if (!SetWindowPos(child, IntPtr.Zero, 0, 0, width, height,
+            SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS | SWP_SHOWWINDOW))
+            ThrowWindowsError("Windows could not place the OrcaSlicer workspace.");
+        if (!SetWindowPos(host, IntPtr.Zero, left, top, width, height,
+            SWP_NOACTIVATE | SWP_SHOWWINDOW | SWP_NOOWNERZORDER))
+            ThrowWindowsError("Windows could not show the OrcaSlicer pane.");
         return true;
+    }
+
+    public static bool IsPaneVisible(IntPtr parent, IntPtr host, IntPtr child)
+    {
+        if (IsIconic(parent) || !IsWindowVisible(parent) || !IsWindowVisible(host)
+            || !IsWindowVisible(child) || !IsChild(host, child)) return false;
+        RECT pane;
+        RECT workspace;
+        if (!GetWindowRect(host, out pane) || !GetWindowRect(child, out workspace)) return false;
+        // The child position is asynchronous. Wait for Orca's thread to finish sizing
+        // before using the pane as evidence that the workspace has opened.
+        return pane.Right - pane.Left >= 64 && pane.Bottom - pane.Top >= 64
+            && Math.Abs(pane.Left - workspace.Left) <= 2 && Math.Abs(pane.Top - workspace.Top) <= 2
+            && Math.Abs(pane.Right - workspace.Right) <= 2 && Math.Abs(pane.Bottom - workspace.Bottom) <= 2;
     }
 
     public static void SetPaneVisibility(IntPtr host, IntPtr child, uint process, bool visible)
@@ -438,6 +454,7 @@ try {
     $viewport = @(0, 0, 0, 0)
     $show = $false
     $visible = $false
+    $reportedVisible = $false
     $focus = $false
     $update = $false
     $gracefulStarted = $null
@@ -501,7 +518,12 @@ try {
             $visible = $placed
             $update = $false
         }
-        if ($visible -and $focus) {
+        $paneVisible = $visible -and [LayerformOrcaWindow]::IsPaneVisible($parent, $hostWindow, $child)
+        if ($paneVisible -and -not $reportedVisible) {
+            Send-Event @{ type = 'visible'; hwnd = $child.ToInt64().ToString(); pid = $orcaId }
+        }
+        $reportedVisible = $paneVisible
+        if ($paneVisible -and $focus) {
             [LayerformOrcaWindow]::Focus($parent, $child)
             $focus = $false
         }

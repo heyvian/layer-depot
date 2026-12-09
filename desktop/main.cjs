@@ -1,11 +1,14 @@
 const { app, BrowserWindow, dialog, ipcMain, protocol, screen } = require('electron');
 const fs = require('node:fs/promises');
+const { appendFileSync, mkdirSync, writeFileSync } = require('node:fs');
 const path = require('node:path');
 const { installSerialChooser } = require('./serial-main.cjs');
 const { detectOrca, sliceWithOrca } = require('./orca.cjs');
 const { configureOrcaDevice } = require('./orca-device.cjs');
 const { openOrcaWorkspace } = require('./orca-window.cjs');
 const { startPrintHost } = require('./print-host.cjs');
+const { BuddyClient, parsePairingCode } = require('./buddy-client.cjs');
+const { createUpdater } = require('./updater.cjs');
 
 const appURL = 'layerform://app/index.html';
 const projectRoot = path.join(__dirname, '..');
@@ -14,6 +17,7 @@ const bundledRoot = app.isPackaged ? path.join(process.resourcesPath, 'orca') : 
 const helper = app.isPackaged ? path.join(process.resourcesPath, 'OrcaWindow.ps1') : path.join(__dirname, 'OrcaWindow.ps1');
 const maxFileBytes = 128 * 1024 * 1024;
 const smokeTest = process.argv.includes('--smoke-test');
+const smokeMarker = smokeTest ? process.env.LAYER_DEPOT_SMOKE_MARKER : undefined;
 const contentTypes = {
   '.css': 'text/css; charset=utf-8',
   '.html': 'text/html; charset=utf-8',
@@ -25,6 +29,7 @@ let window;
 let dataDirectory;
 let host;
 let setupError;
+let workspaceSetup;
 let orca;
 let workspace;
 let workspaceState = { type: 'starting' };
@@ -35,6 +40,31 @@ let pendingFile;
 let awaitingFileReview = false;
 let slicing = false;
 let smokeTimer;
+let buddyClient;
+let startupLog;
+let updater;
+let usbPrinting = false;
+let closeForUpdate = false;
+let updateClosePending = false;
+let restartAfterUpdate = false;
+let workspaceVisible = false;
+
+function traceStartup(message) {
+  if (!startupLog) return;
+  try { appendFileSync(startupLog, `${new Date().toISOString()} ${message}\n`); } catch {}
+}
+
+function startupFailure(title, error) {
+  traceStartup(`${title}: ${error.message}`);
+  console.error(error);
+  if (!smokeTest) dialog.showErrorBox(title, startupLog ? `${error.message}\n\nStartup log: ${startupLog}` : error.message);
+  app.exit(1);
+}
+
+function pairedBuddy() {
+  if (!buddyClient) throw new Error('Pair your Android phone first.');
+  return buddyClient;
+}
 
 protocol.registerSchemesAsPrivileged([{
   scheme: 'layerform',
@@ -102,23 +132,35 @@ function syncWorkspaceBounds() {
 function closeWorkspace() {
   workspace?.close();
   workspace = null;
+  workspaceVisible = false;
+}
+
+function finishSmoke() {
+  if (!smokeTest || !workspaceVisible || !window?.isVisible() || !rendererReady) return;
+  clearTimeout(smokeTimer);
+  if (smokeMarker) writeFileSync(smokeMarker, 'Layer Depot and OrcaSlicer are visible.\n', 'utf8');
+  console.log('Layer Depot loaded and displayed the bundled Orca workspace.');
+  closeWorkspace();
+  app.quit();
 }
 
 function publishWorkspaceState(state) {
+  if (state.type === 'visible') {
+    workspaceVisible = true;
+    traceStartup('The OrcaSlicer pane is visible.');
+    finishSmoke();
+    return;
+  }
   if (state.type !== 'close-canceled') workspaceState = state;
   if (window && !window.isDestroyed()) window.webContents.send('layerform:orca-ui-state', state);
   if (state.type === 'ready') {
     syncWorkspaceBounds();
     workspace?.send({ type: workspaceBounds ? 'show' : 'hide' });
-    if (smokeTest) {
-      clearTimeout(smokeTimer);
-      console.log('Layer Depot loaded the bundled Orca workspace.');
-      closeWorkspace();
-      app.quit();
-    }
   } else if (state.type === 'close-canceled') {
     closingOrca = false;
+    restartAfterUpdate = false;
   } else if (state.type === 'error' || state.type === 'closed') {
+    traceStartup(`OrcaSlicer ${state.type}${state.message ? `: ${state.message}` : ''}`);
     if (state.type === 'closed') {
       closeWorkspace();
       if (closingOrca && window) {
@@ -134,7 +176,7 @@ function publishWorkspaceState(state) {
   }
 }
 
-function setWorkspaceBounds(bounds) {
+async function setWorkspaceBounds(bounds) {
   if (bounds === null) {
     workspaceBounds = null;
     workspace?.send({ type: 'hide' });
@@ -144,6 +186,8 @@ function setWorkspaceBounds(bounds) {
     throw new Error('Invalid Orca workspace bounds.');
   }
   workspaceBounds = bounds;
+  await workspaceSetup;
+  if (!workspaceBounds || !window || window.isDestroyed()) return workspaceState;
   if (!workspace) {
     if (setupError || !orca?.executable) {
       publishWorkspaceState({ type: 'error', message: setupError || 'The bundled OrcaSlicer runtime is unavailable.' });
@@ -168,7 +212,7 @@ function createWindow() {
     minHeight: 635,
     backgroundColor: '#f7f6f2',
     autoHideMenuBar: true,
-    show: false,
+    show: true,
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
@@ -186,7 +230,7 @@ function createWindow() {
     if (isMainFrame && !isInPlace) {
       rendererReady = false;
       awaitingFileReview = false;
-      setWorkspaceBounds(null);
+      void setWorkspaceBounds(null);
     }
   });
   window.webContents.on('will-prevent-unload', (event) => {
@@ -200,30 +244,78 @@ function createWindow() {
     });
     if (choice === 1) event.preventDefault();
   });
-  window.once('ready-to-show', () => window.show());
+  window.webContents.on('did-finish-load', () => traceStartup('The Windows interface loaded.'));
+  window.webContents.on('render-process-gone', (_event, details) => {
+    startupFailure('Layer Depot could not display its window', new Error(details.reason));
+  });
   window.on('move', syncWorkspaceBounds);
   window.on('close', (event) => {
-    if (!workspace || smokeTest || workspaceState.type !== 'ready') return;
-    event.preventDefault();
-    closingOrca = true;
-    window.webContents.send('layerform:orca-ui-state', { type: 'request-close' });
-    workspace.send({ type: 'request-close' });
+    if (workspace && !smokeTest && workspaceState.type === 'ready') {
+      event.preventDefault();
+      closingOrca = true;
+      window.webContents.send('layerform:orca-ui-state', { type: 'request-close' });
+      workspace.send({ type: 'request-close' });
+    } else if (!smokeTest && !usbPrinting && !closeForUpdate
+        && (updateClosePending || updater?.status.phase === 'ready')) {
+      event.preventDefault();
+      if (updateClosePending) return;
+      updateClosePending = true;
+      updater.apply({ relaunch: restartAfterUpdate }).then((result) => {
+        updateClosePending = false;
+        if (restartAfterUpdate && result.phase !== 'applying') {
+          restartAfterUpdate = false;
+          return;
+        }
+        closeForUpdate = true;
+        if (window && !window.isDestroyed()) window.close();
+      });
+    }
   });
   window.on('closed', () => {
     closeWorkspace();
     window = null;
   });
   installSerialChooser({ window, appURL });
+  traceStartup('The application window was created.');
   window.loadURL(appURL).catch((error) => {
-    console.error(error);
-    app.exit(1);
+    if (window && !window.isDestroyed()) startupFailure('Layer Depot could not open', error);
   });
 }
 
 function installHandlers() {
+  setHandler('layerform:buddy-pair', async (code) => {
+    const client = new BuddyClient(parsePairingCode(code));
+    const status = await client.status();
+    buddyClient = client;
+    return status;
+  });
+  setHandler('layerform:buddy-status', () => pairedBuddy().status());
+  setHandler('layerform:buddy-forget', () => { buddyClient = undefined; });
+  setHandler('layerform:buddy-upload', (gcode, name) => pairedBuddy().upload(gcode, name));
+  setHandler('layerform:buddy-start', () => pairedBuddy().start());
+  setHandler('layerform:buddy-stop', () => pairedBuddy().stop());
+  setHandler('layerform:update-status', () => updater.status);
+  setHandler('layerform:update-check', async () => {
+    const result = await updater.check();
+    return result.phase === 'available' ? updater.download() : result;
+  });
+  setHandler('layerform:update-usb-printing', (isPrinting) => {
+    if (isPrinting === true && (closeForUpdate || updateClosePending)) {
+      throw new Error('Layer Depot is closing to apply an update.');
+    }
+    usbPrinting = isPrinting === true;
+  });
+  setHandler('layerform:update-restart', () => {
+    if (usbPrinting) throw new Error('Finish the USB print before restarting.');
+    if (updater.status.phase === 'ready') {
+      restartAfterUpdate = true;
+      window.close();
+    }
+  });
   setHandler('layerform:renderer-ready', () => {
     rendererReady = true;
     sendPendingFile();
+    finishSmoke();
   });
   setHandler('layerform:orca-job-reviewed', () => {
     pendingFile = null;
@@ -274,6 +366,12 @@ async function configureWorkspace() {
   }
 }
 
+if (smokeMarker && path.isAbsolute(smokeMarker)) {
+  const smokeProfile = path.join(path.dirname(smokeMarker), 'profile');
+  mkdirSync(smokeProfile, { recursive: true });
+  app.setPath('userData', smokeProfile);
+}
+
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
@@ -285,16 +383,32 @@ if (!app.requestSingleInstanceLock()) {
   });
   app.whenReady().then(async () => {
     protocol.handle('layerform', serveApp);
-    await configureWorkspace();
+    try {
+      const directory = app.getPath('userData');
+      mkdirSync(directory, { recursive: true });
+      startupLog = path.join(directory, 'startup.log');
+      writeFileSync(startupLog, `Layer Depot ${app.getVersion()}\n`, 'utf8');
+    } catch {}
+    updater = createUpdater({
+      currentVersion: app.getVersion(),
+      portableFile: process.env.PORTABLE_EXECUTABLE_FILE,
+      workDirectory: app.getPath('userData'),
+      canApply: () => !usbPrinting,
+      onState: (state) => {
+        if (window && !window.isDestroyed()) window.webContents.send('layerform:update-state', state);
+      },
+    });
     installHandlers();
     if (smokeTest) smokeTimer = setTimeout(() => app.exit(1), 110_000);
+    workspaceSetup = configureWorkspace();
     createWindow();
+    if (!smokeTest) updater.startChecks();
   }).catch((error) => {
-    console.error(error);
-    app.exit(1);
+    startupFailure('Layer Depot could not start', error);
   });
   app.on('window-all-closed', () => app.quit());
   app.on('will-quit', () => {
+    updater?.stopChecks();
     closeWorkspace();
     void host?.close();
   });

@@ -23,8 +23,9 @@
         <button type="button" data-mode="lab" aria-pressed="false"><i data-icon="wave"></i> Path Lab</button>
       </nav>
       <div class="header-tools">
+        <button type="button" class="button update-notice" id="update-notice" hidden>Update ready</button>
         <button class="icon-button help-button" id="help" type="button" title="Help" aria-label="Help"><i data-icon="help"></i></button>
-        <button type="button" class="button connect-button" id="connection"><span class="connection-dot"></span><i data-icon="usb"></i><span id="connection-label">Connect USB</span></button>
+        <button type="button" class="button connect-button" id="connection"><span class="connection-dot"></span><i data-icon="usb"></i><span id="connection-label">Connect printer</span></button>
       </div>
     </div>
   </header>
@@ -124,10 +125,15 @@
   </main>
 
   <dialog id="printer-dialog" class="dialog">
-    <div class="dialog-heading"><div><h2>USB connection</h2><p>Prusa MINI+ serial console</p></div><button class="icon-button" type="button" data-close aria-label="Close"><i data-icon="close"></i></button></div>
+    <div class="dialog-heading"><div><h2>Printer connection</h2><p>Prusa MINI+</p></div><button class="icon-button" type="button" data-close aria-label="Close"><i data-icon="close"></i></button></div>
     <div class="dialog-content">
-      <p id="serial-status">Connect the printer’s micro-USB data port to this computer, then choose its serial device.</p>
+      <div class="segmented connection-targets" id="connection-targets" aria-label="Printer connection type">
+        <button type="button" data-printer-target="usb" aria-pressed="true">This computer</button>
+        <button type="button" data-printer-target="buddy" aria-pressed="false">Android phone</button>
+      </div>
       <div id="stream-startup" hidden></div>
+      <section id="serial-panel" aria-label="USB connection to this computer">
+      <p id="serial-status">Connect the printer’s micro-USB data port to this computer, then choose its serial device.</p>
       <div class="serial-picker" id="serial-picker" hidden>
         <label for="serial-ports">USB serial device</label>
         <select id="serial-ports" aria-describedby="serial-picker-hint"></select>
@@ -145,6 +151,25 @@
         <button type="button" class="button" id="serial-disconnect" hidden>Disconnect</button>
         <button type="button" class="button danger" id="serial-stop" hidden>Emergency stop</button>
       </div>
+      </section>
+      <section id="buddy-panel" aria-label="Android phone connection" hidden>
+        <form id="buddy-pair-form" class="buddy-pair">
+          <p>Open Layer Depot Buddy on the phone connected to the MINI+. Connect both devices to the same Wi-Fi and paste the phone’s pairing code.</p>
+          <label class="field"><span class="field-label">Pairing code</span><input id="buddy-code" type="password" placeholder="LDB1.…" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="1024" required></label>
+          <button class="button primary" type="submit" id="buddy-pair">Pair phone</button>
+        </form>
+        <p id="buddy-status" role="status"></p>
+        <div class="serial-progress" id="buddy-progress" hidden>
+          <progress id="buddy-progress-meter" max="100" value="0"></progress>
+          <output id="buddy-progress-text"></output>
+        </div>
+        <div class="serial-actions buddy-actions">
+          <button class="button primary" type="button" id="buddy-send" hidden><i data-icon="send"></i> Send to phone</button>
+          <button class="button primary" type="button" id="buddy-start" hidden><i data-icon="play"></i> Start from Windows</button>
+          <button class="button danger" type="button" id="buddy-stop" hidden>Emergency stop</button>
+          <button class="button" type="button" id="buddy-forget" hidden>Forget phone</button>
+        </div>
+      </section>
     </div>
   </dialog>
 
@@ -153,7 +178,15 @@
     <div class="dialog-content help-content">
       <h3>Slice and start a USB print</h3><p>Open your model in the OrcaSlicer workspace and choose the MINI+ USB printer profile. Slice the plate and use OrcaSlicer’s Print command. The job opens in USB Print for review. You can also open an existing G-code file there.</p>
       <h3>Work in three axes</h3><p>Path Lab generates wavy and conformal paths, follows a mesh surface, or reads XYZ points and Bézier curves in millimeters. The collision estimate checks previously deposited material using the toolhead dimensions you provide.</p>
-      <h3>Connect your printer</h3><p>Plug into the MINI+ micro-USB port with a data cable. Choose its COM port and keep Layer Depot and Windows awake while streaming.</p>
+      <h3>Connect your printer</h3><p>Plug the MINI+ into this computer with a micro-USB data cable, or use an Android phone in USB host mode. Select Android phone to pair with Layer Depot Buddy over Wi-Fi.</p>
+      <section class="update-settings" id="update-settings" hidden aria-label="Windows updates">
+        <h3>Windows updates</h3>
+        <p id="update-status" role="status"></p>
+        <div class="serial-actions">
+          <button type="button" class="button" id="update-check">Check for updates</button>
+          <button type="button" class="button primary" id="update-restart" hidden>Restart to update</button>
+        </div>
+      </section>
     </div>
   </dialog>
 

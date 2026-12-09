@@ -25,7 +25,7 @@ function openOrcaWorkspace({ window, executable, dataDirectory, helper, onState 
       ready = true;
       clearTimeout(timer);
     }
-    if (state.type === 'ready' || state.type === 'error' || state.type === 'close-canceled') onState(state);
+    if (['ready', 'visible', 'error', 'close-canceled'].includes(state.type)) onState(state);
   });
   child.stderr.on('data', (data) => {
     lastError = (lastError + data.toString()).slice(-1200);

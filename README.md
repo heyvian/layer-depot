@@ -6,10 +6,33 @@ Layer Depot includes the full OrcaSlicer desktop interface, direct USB printing 
 
 1. Download and run the portable Windows x64 EXE. If you use a ZIP build, extract it and open `Layer Depot.exe`. [Download Layer Depot](https://github.com/heyvian/layer-depot/releases).
 2. Open a model in **OrcaSlicer**, select the **MINI+ USB** printer preset and prepare the plate. Slice it and use the **Print** action.
-3. Review the job in **USB Print**. Plug a micro-USB **data** cable into the printer’s micro-USB port and your PC. Select **Connect USB**, then choose the MINI+ COM port.
+3. Review the job in **USB Print**. Plug a micro-USB **data** cable into the printer’s micro-USB port and your PC. Select **Connect printer**, choose **This computer**, then select the MINI+ COM port.
 4. Select **Stream job**. Check that the printer is idle and the plate is clear, then select **Start printing**. Keep Layer Depot open and Windows awake until the job finishes. The printer’s display can pause or cancel a serial job.
 
 Layer Depot checks the firmware identity when it connects. Streaming uses numbered and checksummed G-code, waits for printer acknowledgments, and checks for motion completion. If USB becomes unavailable during an emergency, use the printer’s physical controls. A disconnected stream cannot resume from the last acknowledged line.
+
+## Android USB companion
+
+Layer Depot Buddy lets a phone running Android 8.0 or later stream to the MINI+ over USB while Layer Depot for Windows handles slicing and preview. The phone receives the complete text G-code file over your local Wi-Fi and owns the printer connection for the job.
+
+1. Install the **Layer Depot Buddy** APK. Connect the phone and PC to the same private Wi-Fi network. [Layer Depot releases](https://github.com/heyvian/layer-depot/releases)
+2. Connect the phone to the printer’s micro-USB port with a USB data cable and a USB-OTG adapter, or a USB-C to micro-USB data cable that supports host mode. Power the MINI+ from its usual supply. In the phone app, tap **Connect printer** and grant USB access when Android asks.
+3. On the phone, tap **Start receiving**, then use **Copy code** or **Share code**. In **USB Print** on Windows, select **Connect printer → Android phone**, paste the complete `LDB1.` pairing code, and select **Pair phone**.
+4. Slice and review the job on Windows, then select **Send to phone**. Check that the printer is idle and the plate is clear. Review the staged job and select **Start print** on the phone.
+
+For remote start, turn on **Allow start from Windows** on the phone during the current receiving session. The Windows **Start from Windows** action then becomes available for the staged job. The default requires confirmation on the phone. **Clear job** on the phone removes a staged job before it starts.
+
+Pairing uses HTTPS on the local network. The code contains the phone’s address, a temporary access token, and a SHA-256 fingerprint used to verify the phone’s TLS certificate. Treat it like a temporary password. Restarting the receiver generates a new code. If pairing fails, check that both devices are on the same network and that the network permits devices to reach one another.
+
+The phone streams the job through an Android foreground service. Once printing has started, it can continue if Windows closes or Wi-Fi drops. Keep the phone powered and attached to USB. Allow notifications to see phone print progress when the app is in the background. If you need to stop the print, use **Emergency stop** on the phone. Use the printer’s physical controls if you lose access to the phone. Reconnect the printer after an emergency stop or USB disconnect.
+
+USB host printing still needs a hardware check with a phone and MINI+. Start with a small job and confirm discovery, progress and the stop controls while you are at the printer.
+
+USB printing requires an Android device with USB host support and a cable that carries data. The companion uses Android’s built-in USB interface to talk to the MINI+ firmware over CDC serial. Actual compatibility depends on your phone, its USB adapter and the printer’s firmware. [Android USB host documentation](https://developer.android.com/develop/connectivity/usb/host)
+
+## Windows updates
+
+The Windows x64 portable EXE checks GitHub for a newer Layer Depot release, downloads it in the background, and verifies its published SHA-256 checksum. Close Layer Depot when no Windows USB job is printing to apply a verified update. In **Help → Windows updates**, you can also select **Check for updates** or **Restart to update**. Keep the EXE in a folder you can write to. The installer and ZIP builds can be updated by downloading a newer release. [Layer Depot releases](https://github.com/heyvian/layer-depot/releases)
 
 ## OrcaSlicer workflow
 
@@ -83,6 +106,18 @@ npm run package:windows
 
 Run `node scripts/bundle-orca.mjs` before `npm start` on Windows to stage the pinned upstream runtime. The build verifies the official Windows x64 portable archive against its SHA-256. Use `node scripts/bundle-orca.mjs --latest` to stage the newest stable OrcaSlicer runtime with a published GitHub asset digest.
 
-The [Windows build workflow](.github/workflows/windows.yml) checks stable OrcaSlicer releases weekly, runs the Layer Depot tests, and exercises the embedded Orca workspace before producing Windows artifacts. Installed copies update by installing a newer build.
+The Windows build workflow checks stable OrcaSlicer releases weekly, runs the Layer Depot tests, and exercises the embedded Orca workspace before producing Windows artifacts. [Windows build workflow](.github/workflows/windows.yml)
+
+### Android build
+
+Use JDK 17 and an Android SDK. From the `android` directory, run the Gradle tests and build the APK.
+
+```sh
+./gradlew testDebugUnitTest assembleDebug
+```
+
+On Windows, use `gradlew.bat` with the same task names. The debug-signed APK is `android/app/build/outputs/apk/debug/app-debug.apk`. Install it with `adb install -r android/app/build/outputs/apk/debug/app-debug.apk` from the repository root or open it from the phone’s file manager and grant installation access when prompted.
+
+For a hardware check, pair from Windows, send a small job, and verify the staged job on the phone. Start with a clear plate and stay at the printer. An emulator can check installation and app behavior. Confirm USB attachment, firmware identification, stream progress and stop controls with an actual Android phone and MINI+.
 
 Layer Depot is provided under [AGPL-3.0](LICENSE). The app bundles the upstream OrcaSlicer runtime. Its license, precise upstream source revision and build information are included under `resources/orca`. Upstream development is on [GitHub](https://github.com/OrcaSlicer/OrcaSlicer). Clipper’s licenses are in [vendor](vendor/).
