@@ -17301,10 +17301,10 @@ index 0000000000000000000000000000000000000000..3dd38e8f7c3e1dcb3eb4df5500240534
 +} // namespace Slic3r::GUI::LayerDepotDesign
 diff --git a/src/slic3r/GUI/LayerDepotLiveDrawController.cpp b/src/slic3r/GUI/LayerDepotLiveDrawController.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..2dc22b226753f489f50277a0842520c1c8f34208
+index 0000000000000000000000000000000000000000..27e521a4f415a53073a31418272bd3665a2e772f
 --- /dev/null
 +++ b/src/slic3r/GUI/LayerDepotLiveDrawController.cpp
-@@ -0,0 +1,615 @@
+@@ -0,0 +1,755 @@
 +#include "LayerDepotLiveDrawController.hpp"
 +#include "LayerDepotLiveDrawReference.hpp"
 +#include "LayerDepotLiveDrawSafety.hpp"
@@ -17316,6 +17316,7 @@ index 0000000000000000000000000000000000000000..2dc22b226753f489f50277a0842520c1
 +#endif
 +
 +#include <algorithm>
++#include <array>
 +#include <chrono>
 +#include <cmath>
 +#include <exception>
@@ -17331,13 +17332,18 @@ index 0000000000000000000000000000000000000000..2dc22b226753f489f50277a0842520c1
 +using Clock = std::chrono::steady_clock;
 +using namespace std::chrono_literals;
 +
-+constexpr auto idle_timeout = 90s;
++constexpr auto idle_timeout = 5min;
 +constexpr auto keepalive_interval = 1500ms;
-+constexpr double live_step_seconds = 0.10;
-+constexpr double max_draw_height = 40.0;
++constexpr auto temperature_interval = 2s;
++constexpr auto temperature_freshness = 6s;
++constexpr double live_step_seconds = 0.070;
++constexpr double practice_step_seconds = 0.10;
++constexpr double pointer_fresh_seconds = 0.12;
++constexpr double max_placement_park_z = 40.0;
++constexpr std::size_t max_unsettled_moves = 3;
 +constexpr std::size_t trace_limit = 5000;
 +
-+enum class Action { connect, level, arm, warm, move, retract, keepalive, finish };
++enum class Action { connect, level, arm, warm, move, settle, retract, keepalive, temperature, finish };
 +
 +class Connection {
 +public:
@@ -17429,7 +17435,7 @@ index 0000000000000000000000000000000000000000..2dc22b226753f489f50277a0842520c1
 +    }
 +    constexpr double vertical_gap = 8.0;
 +    if (low[0] < 2 || low[1] < 2 || high[0] > 178 || high[1] > 178 ||
-+        std::abs(low[2]) > 0.01 || high[2] > max_draw_height - vertical_gap)
++        std::abs(low[2]) > 0.01 || high[2] > max_placement_park_z - vertical_gap)
 +        throw std::invalid_argument(_u8L("A physical reference must sit on the bed, fit inside the Live Draw area and be at most 32 mm high."));
 +
 +    // Leave enough room around a parked toolhead for the whole part footprint.
@@ -17458,8 +17464,9 @@ index 0000000000000000000000000000000000000000..2dc22b226753f489f50277a0842520c1
 +
 +class Controller::Impl {
 +public:
-+    Impl(const Mini::LiveSettings& settings, const PrinterProfile& profile)
-+        : m_settings(settings), m_profile(profile), m_actual{profile.width / 2, profile.depth / 2, starting_z(settings)},
++    Impl(const Mini::LiveSettings& settings, const PrinterProfile& profile, PortOpener open_port)
++        : m_settings(settings), m_profile(profile), m_open_port(std::move(open_port)),
++          m_actual{profile.width / 2, profile.depth / 2, starting_z(settings)},
 +          m_planner(motion_settings(settings, profile), m_actual),
 +          m_safety(clearance_settings(settings, profile)) {}
 +
@@ -17480,8 +17487,8 @@ index 0000000000000000000000000000000000000000..2dc22b226753f489f50277a0842520c1
 +            (m_phase != Phase::practice && m_phase != Phase::finished && m_phase != Phase::fault))
 +            return;
 +        auto connection = std::make_shared<Connection>();
-+        if (launch(Action::connect, [connection, port] {
-+                auto session = std::make_shared<Mini::Session>(Mini::open_port(port));
++        if (launch(Action::connect, [this, connection, port] {
++                auto session = std::make_shared<Mini::Session>(m_open_port(port));
 +                if (connection->attach(session))
 +                    session->identify();
 +            })) {
@@ -17490,31 +17497,12 @@ index 0000000000000000000000000000000000000000..2dc22b226753f489f50277a0842520c1
 +        }
 +    }
 +
-+    void level_bed()
-+    {
-+        if (m_phase != Phase::connected || m_task.valid())
-+            return;
-+        if (launch(Action::level, [session = m_connection->get(), settings = m_settings] {
-+                session->level_live_bed(settings);
-+            }))
-+            m_phase = Phase::leveling;
-+    }
-+
-+    void arm()
-+    {
-+        if (m_phase != Phase::connected || m_task.valid())
-+            return;
-+        auto settings = m_settings;
-+        settings.placement_park = m_reference_park;
-+        if (launch(Action::arm, [this, session = m_connection->get(), settings] {
-+                m_home_result = session->begin_live(settings);
-+            }))
-+            m_phase = Phase::arming;
-+    }
++    void level_bed() { request_connected_action(Action::level); }
++    void arm() { request_connected_action(Action::arm); }
 +
 +    void set_reference(std::shared_ptr<const ReferenceGeometry> geometry, bool physical)
 +    {
-+        if (hot() || m_phase == Phase::connecting || m_phase == Phase::stopping)
++        if (hot() || m_connected_request || m_phase == Phase::connecting || m_phase == Phase::stopping)
 +            throw std::logic_error(_u8L("Finish the current session before changing the reference."));
 +        std::optional<Mini::LivePoint> park;
 +        std::unique_ptr<ReferenceMesh> reference;
@@ -17545,8 +17533,7 @@ index 0000000000000000000000000000000000000000..2dc22b226753f489f50277a0842520c1
 +        if (m_phase == Phase::drawing || m_phase == Phase::placing) {
 +            suspend();
 +            m_phase = Phase::finishing;
-+            if (!m_task.valid())
-+                begin_finish();
++            if (!m_task.valid()) finish_when_settled();
 +        } else if (m_phase == Phase::leveling || m_phase == Phase::arming || m_phase == Phase::warming ||
 +                   m_phase == Phase::connected || m_phase == Phase::connecting) {
 +            emergency_stop();
@@ -17567,12 +17554,14 @@ index 0000000000000000000000000000000000000000..2dc22b226753f489f50277a0842520c1
 +
 +    void suspend()
 +    {
-+        m_pointer_x = m_pointer_y = m_elapsed = 0;
-+        m_planner.reset(m_step ? m_step->to : m_actual);
++        discard_steering();
++        m_jog = {};
 +        if (m_phase == Phase::practice)
 +            m_pen_down = false;
-+        m_retract_requested = m_retract_requested || m_pen_down || (m_step && m_step->extrusion_mm > 0);
++        m_retract_requested = m_retract_requested || m_pen_down || (m_step && m_step->extrusion_mm > 0) ||
++            (m_accepted_count != 0 && m_accepted_moves[m_accepted_count - 1].extrusion_mm > 0);
 +        m_wants_ink = false;
++        m_pointer_ink = false;
 +    }
 +
 +    void reset_practice()
@@ -17596,12 +17585,17 @@ index 0000000000000000000000000000000000000000..2dc22b226753f489f50277a0842520c1
 +    {
 +        collect();
 +        if (m_phase == Phase::finishing && !m_task.valid()) {
-+            begin_finish();
++            finish_when_settled();
 +            return;
 +        }
 +        if ((m_phase == Phase::drawing || m_phase == Phase::placing) && Clock::now() - m_last_motion >= idle_timeout) {
 +            m_idle_finished = true;
 +            finish();
++            return;
++        }
++        if (m_phase == Phase::connected) {
++            if (m_connected_request) start_connected_action();
++            else poll_temperature_if_due();
 +            return;
 +        }
 +        if (m_phase == Phase::placing) {
@@ -17611,36 +17605,69 @@ index 0000000000000000000000000000000000000000..2dc22b226753f489f50277a0842520c1
 +                if (launch(Action::warm, [session] { session->confirm_live_part(); }))
 +                    m_phase = Phase::warming;
 +            } else if (!m_task.valid()) {
-+                keepalive_if_due();
++                if (!keepalive_if_due()) poll_temperature_if_due();
 +            }
 +            return;
 +        }
 +        if (m_phase != Phase::drawing && m_phase != Phase::practice)
 +            return;
 +
++        const bool pointer_ink = input.space_extrude && input.pointer_extrude;
 +        const bool wants_ink = input.space_extrude && (input.pointer_extrude || input.keyboard_extrude);
-+        if (m_wants_ink && !wants_ink) {
++        const Vec3 jog{input.keyboard_view_x, input.keyboard_view_y, input.keyboard_depth};
++        const auto released = [](double before, double now) { return before != 0.0 && before * now <= 0.0; };
++        if ((m_wants_ink && !wants_ink) || (m_pointer_ink && !pointer_ink)) {
 +            suspend();
++            input.relative_view_x_mm = input.relative_view_y_mm = 0;
++        } else if (released(m_jog.x, jog.x) || released(m_jog.y, jog.y) || released(m_jog.z, jog.z)) {
++            discard_steering();
 +            input.relative_view_x_mm = input.relative_view_y_mm = 0;
 +        }
 +        m_wants_ink = wants_ink;
-+        if (m_phase == Phase::drawing && m_retract_requested) {
-+            if (!m_task.valid())
-+                begin_retract();
-+            return;
-+        }
-+        if (m_phase == Phase::drawing && !m_task.valid() && keepalive_if_due())
-+            return;
++        m_pointer_ink = pointer_ink;
++        m_jog = jog;
 +
-+        // Collapse pointer events to a small live target while the printer drains a move.
-+        // The clock and the motion planner cap the executed step as well.
-+        if (std::isfinite(input.relative_view_x_mm) && std::isfinite(input.relative_view_y_mm)) {
++        // Keep one current pointer intent, never a list of pending cursor samples.
++        const auto elapsed = std::isfinite(seconds) ? std::max(0.0, seconds) : 0.0;
++        m_pointer_age += elapsed;
++        if (m_pointer_age > pointer_fresh_seconds) m_pointer_x = m_pointer_y = 0;
++        if (std::isfinite(input.relative_view_x_mm) && std::isfinite(input.relative_view_y_mm) &&
++            (input.relative_view_x_mm != 0.0 || input.relative_view_y_mm != 0.0)) {
++            m_pointer_age = 0;
 +            m_pointer_x = std::clamp(m_pointer_x + input.relative_view_x_mm, -1.2, 1.2);
 +            m_pointer_y = std::clamp(m_pointer_y + input.relative_view_y_mm, -1.2, 1.2);
 +        }
-+        if (std::isfinite(seconds) && seconds > 0)
-+            m_elapsed = std::min(live_step_seconds, m_elapsed + seconds);
-+        if (m_task.valid() || m_elapsed < live_step_seconds)
++        const bool drawing = m_phase == Phase::drawing;
++        const double step_seconds = drawing ? live_step_seconds : practice_step_seconds;
++        m_elapsed = std::min(step_seconds, m_elapsed + elapsed);
++        const bool steering = m_pointer_x != 0.0 || m_pointer_y != 0.0 || jog.x != 0.0 || jog.y != 0.0 || jog.z != 0.0;
++        if (m_task.valid()) return;
++
++        if (drawing) {
++            const bool idle = !steering && m_elapsed >= step_seconds;
++            if (m_accepted_count != 0 && (idle || m_settle_requested || m_retract_requested ||
++                                          m_accepted_count == max_unsettled_moves)) {
++                if (!steering) m_reset_after_settle = true;
++                begin_settle();
++                return;
++            }
++            m_settle_requested = false;
++            if (m_retract_requested) {
++                begin_retract();
++                return;
++            }
++            if (m_accepted_count == 0 && (keepalive_if_due() ||
++                ((!steering || m_elapsed < step_seconds || Clock::now() >= m_next_temperature_poll + temperature_freshness - temperature_interval) &&
++                 poll_temperature_if_due()))) return;
++        }
++        if (!steering) {
++            if (m_elapsed >= step_seconds) {
++                m_planner.clear_target();
++                (void)m_planner.step(input, std::exchange(m_elapsed, 0.0));
++            }
++            return;
++        }
++        if (m_elapsed < step_seconds)
 +            return;
 +        input.relative_view_x_mm = std::exchange(m_pointer_x, 0.0);
 +        input.relative_view_y_mm = std::exchange(m_pointer_y, 0.0);
@@ -17648,6 +17675,7 @@ index 0000000000000000000000000000000000000000..2dc22b226753f489f50277a0842520c1
 +        auto step = planner.step(input, std::exchange(m_elapsed, 0.0));
 +        if (!step) {
 +            m_planner = std::move(planner);
++            if (m_accepted_count != 0) begin_settle();
 +            return;
 +        }
 +        const auto from = xyz(step->from);
@@ -17661,14 +17689,16 @@ index 0000000000000000000000000000000000000000..2dc22b226753f489f50277a0842520c1
 +            if (!*reference) {
 +                m_message = reference->error == SafetyError::collision ?
 +                    _u8L("This move may hit the reference part. Lift or move away from the model.") : safety_message(reference->error);
-+                m_planner.reset(m_actual);
++                m_planner.reset(accepted_endpoint());
++                if (m_accepted_count != 0) begin_settle();
 +                return;
 +            }
 +        }
 +        const auto clearance = m_safety.check(from, to, extrudes, reference ? &*reference : nullptr);
 +        if (!clearance) {
 +            m_message = safety_message(clearance.error);
-+            m_planner.reset(m_actual);
++            m_planner.reset(accepted_endpoint());
++            if (m_accepted_count != 0) begin_settle();
 +            return;
 +        }
 +        if (m_phase == Phase::practice) {
@@ -17683,19 +17713,18 @@ index 0000000000000000000000000000000000000000..2dc22b226753f489f50277a0842520c1
 +            return;
 +        }
 +        const auto session = m_connection->get();
-+        if (launch(Action::move, [session, move = *step] {
-+                session->live_move({move.to.x, move.to.y, move.to.z}, move.feed_mm_min, move.extrusion_mm);
++        if (launch(Action::move, [this, session, move = *step] {
++                m_move_result = session->submit_live_move({{move.to.x, move.to.y, move.to.z}, move.feed_mm_min, move.extrusion_mm});
 +            })) {
 +            m_step = step;
-+            m_planner = std::move(planner);
-+            m_last_motion = Clock::now();
++            m_submitted_planner = std::move(planner);
 +        }
 +    }
 +
 +    Snapshot snapshot() const
 +    {
 +        const auto axes = view_axes(m_view);
-+        const auto target = m_planner.target();
++        const auto target = m_submitted_planner ? m_submitted_planner->target() : m_planner.target();
 +        const auto projected = [&](double value, double right, double up, double low, double high) {
 +            return std::clamp(value + m_pointer_x * right + m_pointer_y * up, low, high);
 +        };
@@ -17703,13 +17732,59 @@ index 0000000000000000000000000000000000000000..2dc22b226753f489f50277a0842520c1
 +            projected(target.x, axes.right.x, axes.up.x, 2, m_profile.width - 2),
 +            projected(target.y, axes.right.y, axes.up.y, 2, m_profile.depth - 2),
 +            projected(target.z, axes.right.z, axes.up.z, starting_z(m_settings), m_profile.max_z)};
-+        return {m_phase, m_actual, live_target, m_step ? std::optional<Vec3>{m_step->to} : std::nullopt,
-+                m_message, m_pen_down};
++        const auto in_flight = m_step ? std::optional<Vec3>{m_step->to} :
++            (m_accepted_count != 0 ? std::optional<Vec3>{accepted_endpoint()} : std::nullopt);
++        Snapshot result{m_phase, m_actual, live_target, in_flight,
++                        m_message, m_pen_down, {}, false};
++        if (m_connection && m_phase != Phase::connecting && m_phase != Phase::stopping) {
++            if (const auto session = m_connection->get()) {
++                if (const auto temperatures = session->live_temperatures()) {
++                    result.temperatures = *temperatures;
++                    result.temperature_fresh = Clock::now() - temperatures->updated_at <= temperature_freshness;
++                }
++            }
++        }
++        return result;
 +    }
 +
 +    const std::deque<Stroke>& trace() const { return m_trace; }
 +
 +private:
++    Vec3 accepted_endpoint() const { return m_accepted_count == 0 ? m_actual : m_accepted_moves[m_accepted_count - 1].to; }
++
++    void discard_steering()
++    {
++        m_pointer_x = m_pointer_y = m_pointer_age = m_elapsed = 0.0;
++        m_submitted_planner.reset();
++        m_planner.reset(m_step ? m_step->to : accepted_endpoint());
++        if (m_step || m_accepted_count != 0) m_settle_requested = true;
++    }
++
++    void request_connected_action(Action action)
++    {
++        // A temperature request may still own the serial slot when a setup button is clicked.
++        if (m_phase == Phase::connected && !m_connected_request) {
++            m_connected_request = action;
++            start_connected_action();
++        }
++    }
++
++    void start_connected_action()
++    {
++        if (m_task.valid()) return;
++        const auto action = *std::exchange(m_connected_request, std::nullopt);
++        const auto session = m_connection->get();
++        if (action == Action::level) {
++            if (launch(Action::level, [session, settings = m_settings] { session->level_live_bed(settings); }))
++                m_phase = Phase::leveling;
++        } else {
++            auto settings = m_settings;
++            settings.placement_park = m_reference_park;
++            if (launch(Action::arm, [this, session, settings] { m_home_result = session->begin_live(settings); }))
++                m_phase = Phase::arming;
++        }
++    }
++
 +    bool hot() const
 +    {
 +        return m_phase == Phase::leveling || m_phase == Phase::arming || m_phase == Phase::placing || m_phase == Phase::warming ||
@@ -17733,15 +17808,24 @@ index 0000000000000000000000000000000000000000..2dc22b226753f489f50277a0842520c1
 +        return true;
 +    }
 +
++    bool poll_temperature_if_due()
++    {
++        const auto now = Clock::now();
++        if (m_task.valid() || now < m_next_temperature_poll) return false;
++        m_next_temperature_poll = now + temperature_interval;
++        const auto session = m_connection->get();
++        return launch(Action::temperature, [session] { session->poll_live_temperatures(); });
++    }
++
 +    template<class Work> bool launch(Action action, Work&& work)
 +    {
 +        try {
 +            m_task = std::async(std::launch::async, std::forward<Work>(work));
 +            m_action = action;
-+            m_message.clear();
++            if (action != Action::temperature && action != Action::settle) m_message.clear();
 +            return true;
 +        } catch (const std::exception& error) {
-+            m_message = error.what();
++            if (action != Action::temperature) m_message = error.what();
 +            return false;
 +        }
 +    }
@@ -17751,6 +17835,20 @@ index 0000000000000000000000000000000000000000..2dc22b226753f489f50277a0842520c1
 +        const auto session = m_connection->get();
 +        if (!launch(Action::finish, [session] { session->finish_live(); session->close(); }))
 +            stop(true, _u8L("Could not finish Live Draw. Check the printer."));
++    }
++
++    void begin_settle()
++    {
++        m_settle_requested = false;
++        const auto session = m_connection->get();
++        if (!launch(Action::settle, [session] { session->settle_live_moves(); }))
++            stop(true, _u8L("Could not confirm that printer motion completed. Check the printer."), true);
++    }
++
++    void finish_when_settled()
++    {
++        if (m_accepted_count != 0) begin_settle();
++        else begin_finish();
 +    }
 +
 +    void begin_retract()
@@ -17768,6 +17866,7 @@ index 0000000000000000000000000000000000000000..2dc22b226753f489f50277a0842520c1
 +        m_phase = Phase::stopping;
 +        m_terminal_phase = fault ? Phase::fault : Phase::finished;
 +        m_message = std::move(message);
++        m_connected_request.reset();
 +        suspend();
 +        try {
 +            m_stop_task = std::async(std::launch::async, [connection = m_connection, emergency] {
@@ -17791,60 +17890,84 @@ index 0000000000000000000000000000000000000000..2dc22b226753f489f50277a0842520c1
 +            }
 +        }
 +        if (ready(m_task)) {
++            // A failed temperature exchange closes the session itself and tries
++            // emergency shutdown before closing if the printer was armed.
++            const bool needs_emergency_stop = m_action != Action::temperature && hot();
 +            try {
 +                m_task.get();
 +                if (m_phase != Phase::stopping)
 +                    complete(m_action);
 +            } catch (const std::exception& error) {
 +                if (m_phase != Phase::stopping)
-+                    stop(hot(), error.what(), true);
++                    stop(needs_emergency_stop, error.what(), true);
 +            } catch (...) {
 +                if (m_phase != Phase::stopping)
-+                    stop(hot(), _u8L("Live Draw stopped. Check the printer controls."), true);
++                    stop(needs_emergency_stop, _u8L("Live Draw stopped. Check the printer controls."), true);
 +            }
 +            m_step.reset();
++            m_submitted_planner.reset();
 +        }
 +        if (m_phase == Phase::stopping && !m_stop_task.valid() && !m_task.valid()) {
 +            m_phase = m_terminal_phase;
 +            m_connection.reset();
 +            m_pen_down = false;
++            m_accepted_count = 0;
++            m_settle_requested = m_reset_after_settle = false;
 +            m_planner.reset(m_actual);
 +        }
 +    }
 +
 +    void complete(Action action)
 +    {
-+        m_last_wire = Clock::now();
++        if (action != Action::temperature && (action != Action::move || m_move_result == Mini::LiveMoveResult::accepted))
++            m_last_wire = Clock::now();
 +        switch (action) {
 +        case Action::connect:
 +            m_phase = Phase::connected;
++            m_next_temperature_poll = {};
 +            break;
 +        case Action::level:
 +            m_phase = Phase::connected;
++            m_next_temperature_poll = {};
 +            m_message = _u8L("Bed leveling completed. The heaters are off. Arm when ready.");
 +            break;
 +        case Action::arm:
 +            reset({m_home_result.x, m_home_result.y, m_home_result.z});
 +            m_phase = m_reference_park ? Phase::placing : Phase::drawing;
++            m_next_temperature_poll = {};
 +            m_last_motion = Clock::now();
 +            break;
 +        case Action::warm:
 +            m_phase = Phase::drawing;
++            m_next_temperature_poll = {};
 +            m_last_motion = Clock::now();
 +            break;
 +        case Action::move:
-+            record(*m_step);
++            if (m_move_result == Mini::LiveMoveResult::accepted) {
++                m_accepted_moves[m_accepted_count++] = *m_step;
++                if (m_submitted_planner) m_planner = std::move(*m_submitted_planner);
++                m_last_motion = Clock::now();
++            } else {
++                m_planner.reset(accepted_endpoint());
++                m_settle_requested = m_move_result == Mini::LiveMoveResult::settle_required;
++            }
++            break;
++        case Action::settle:
++            for (std::size_t index = 0; index < m_accepted_count; ++index) record(m_accepted_moves[index]);
++            m_accepted_count = 0;
++            if (std::exchange(m_reset_after_settle, false)) m_planner.clear_target();
 +            break;
 +        case Action::retract:
 +            m_pen_down = false;
 +            break;
 +        case Action::keepalive:
++        case Action::temperature:
 +            break;
 +        case Action::finish:
 +            m_phase = Phase::finished;
 +            m_connection.reset();
 +            m_pen_down = false;
-+            m_message = m_idle_finished ? _u8L("Live Draw ended after 90 seconds without motion. Heaters turned off.")
++            m_message = m_idle_finished ? _u8L("Live Draw ended after 5 minutes without motion. Heaters turned off.")
 +                                        : _u8L("Live Draw ended. Heaters turned off.");
 +            break;
 +        }
@@ -17855,6 +17978,8 @@ index 0000000000000000000000000000000000000000..2dc22b226753f489f50277a0842520c1
 +        m_safety.reset();
 +        m_trace.clear();
 +        m_step.reset();
++        m_accepted_count = 0;
++        m_settle_requested = m_reset_after_settle = false;
 +        m_actual = start;
 +        suspend();
 +        m_pen_down = m_retract_requested = m_idle_finished = false;
@@ -17875,6 +18000,7 @@ index 0000000000000000000000000000000000000000..2dc22b226753f489f50277a0842520c1
 +
 +    const Mini::LiveSettings m_settings;
 +    const PrinterProfile m_profile;
++    const PortOpener m_open_port;
 +    Phase m_phase = Phase::practice;
 +    Phase m_terminal_phase = Phase::finished;
 +    Vec3 m_actual;
@@ -17889,21 +18015,35 @@ index 0000000000000000000000000000000000000000..2dc22b226753f489f50277a0842520c1
 +    std::future<void> m_task;
 +    std::future<void> m_stop_task;
 +    Action m_action = Action::connect;
++    std::optional<Action> m_connected_request;
 +    std::optional<MotionStep> m_step;
++    std::optional<MotionPlanner> m_submitted_planner;
++    Mini::LiveMoveResult m_move_result = Mini::LiveMoveResult::no_motion;
++    // These commands are already accepted by Buddy. Keep their geometry only
++    // until M400 confirms execution, never to submit them again.
++    std::array<MotionStep, max_unsettled_moves> m_accepted_moves{};
++    std::size_t m_accepted_count = 0;
 +    std::string m_message;
 +    Clock::time_point m_last_motion{};
 +    Clock::time_point m_last_wire{};
++    Clock::time_point m_next_temperature_poll{};
 +    double m_elapsed = 0;
 +    double m_pointer_x = 0;
 +    double m_pointer_y = 0;
++    double m_pointer_age = 0;
++    Vec3 m_jog;
 +    bool m_pen_down = false;
 +    bool m_wants_ink = false;
++    bool m_pointer_ink = false;
++    bool m_settle_requested = false;
++    bool m_reset_after_settle = false;
 +    bool m_retract_requested = false;
 +    bool m_idle_finished = false;
 +    bool m_confirm_requested = false;
 +};
 +
-+Controller::Controller(const Mini::LiveSettings& settings, const PrinterProfile& profile) : m_impl(std::make_unique<Impl>(settings, profile)) {}
++Controller::Controller(const Mini::LiveSettings& settings, const PrinterProfile& profile, PortOpener open_port)
++    : m_impl(std::make_unique<Impl>(settings, profile, std::move(open_port))) {}
 +Controller::~Controller() = default;
 +void Controller::connect(const std::string& port) { m_impl->connect(port); }
 +void Controller::set_reference(std::shared_ptr<const ReferenceGeometry> geometry, bool physical) { m_impl->set_reference(std::move(geometry), physical); }
@@ -17922,16 +18062,17 @@ index 0000000000000000000000000000000000000000..2dc22b226753f489f50277a0842520c1
 +} // namespace Slic3r::GUI::LayerDepotLiveDraw
 diff --git a/src/slic3r/GUI/LayerDepotLiveDrawController.hpp b/src/slic3r/GUI/LayerDepotLiveDrawController.hpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..1c252fa7e978b6425bc51392fd6229badb39d9dd
+index 0000000000000000000000000000000000000000..e23fce0bbb10a0791c60bbecfa3e8587abed4d22
 --- /dev/null
 +++ b/src/slic3r/GUI/LayerDepotLiveDrawController.hpp
-@@ -0,0 +1,73 @@
+@@ -0,0 +1,78 @@
 +#pragma once
 +
 +#include "LayerDepotLiveDrawMotion.hpp"
 +#include "LayerDepotMiniSerial.hpp"
 +
 +#include <deque>
++#include <functional>
 +#include <memory>
 +#include <optional>
 +#include <string>
@@ -17945,7 +18086,7 @@ index 0000000000000000000000000000000000000000..1c252fa7e978b6425bc51392fd6229ba
 +    std::string model;
 +    double width = 180;
 +    double depth = 180;
-+    double max_z = 40;
++    double max_z = 180;
 +    double build_height = 180;
 +    double head_radius = 14;
 +    double head_height = 20;
@@ -17968,12 +18109,16 @@ index 0000000000000000000000000000000000000000..1c252fa7e978b6425bc51392fd6229ba
 +    std::optional<Vec3> in_flight;
 +    std::string message;
 +    bool pen_down = false;
++    LayerDepotMini::LiveTemperatures temperatures;
++    bool temperature_fresh = false;
 +};
 +
 +// All public calls run on the UI thread. Serial I/O runs on a worker.
 +class Controller {
 +public:
-+    explicit Controller(const LayerDepotMini::LiveSettings& settings = {}, const PrinterProfile& profile = {});
++    using PortOpener = std::function<std::unique_ptr<LayerDepotMini::Transport>(const std::string&)>;
++    explicit Controller(const LayerDepotMini::LiveSettings& settings = {}, const PrinterProfile& profile = {},
++                        PortOpener open_port = LayerDepotMini::open_port);
 +    ~Controller();
 +
 +    Controller(const Controller&) = delete;
@@ -18001,10 +18146,10 @@ index 0000000000000000000000000000000000000000..1c252fa7e978b6425bc51392fd6229ba
 +} // namespace Slic3r::GUI::LayerDepotLiveDraw
 diff --git a/src/slic3r/GUI/LayerDepotLiveDrawDialog.cpp b/src/slic3r/GUI/LayerDepotLiveDrawDialog.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..e5de28ca45651a36ee584d444013686d0f8576fc
+index 0000000000000000000000000000000000000000..14a8bbb1195a90c1b749421bd8130e7981edee66
 --- /dev/null
 +++ b/src/slic3r/GUI/LayerDepotLiveDrawDialog.cpp
-@@ -0,0 +1,1415 @@
+@@ -0,0 +1,1504 @@
 +#include "LayerDepotLiveDrawDialog.hpp"
 +
 +#include "GUI.hpp"
@@ -18045,6 +18190,7 @@ index 0000000000000000000000000000000000000000..e5de28ca45651a36ee584d444013686d
 +#include <wx/dcbuffer.h>
 +#include <wx/dcmemory.h>
 +#include <wx/dialog.h>
++#include <wx/display.h>
 +#include <wx/event.h>
 +#include <wx/filedlg.h>
 +#include <wx/filename.h>
@@ -18074,7 +18220,8 @@ index 0000000000000000000000000000000000000000..e5de28ca45651a36ee584d444013686d
 +
 +constexpr std::array views {View::top, View::north, View::east, View::south, View::west};
 +constexpr std::array flows {Flow::low, Flow::medium, Flow::high};
-+constexpr int tick_ms = 50;
++constexpr int tick_ms = 20;
++constexpr auto controls_update_interval = std::chrono::milliseconds(100);
 +constexpr double pointer_mm_per_dip = 0.24;
 +constexpr double max_pointer_delta = 8.0;
 +constexpr int reference_mask_size = 360;
@@ -18082,6 +18229,11 @@ index 0000000000000000000000000000000000000000..e5de28ca45651a36ee584d444013686d
 +wxString ui_text(const std::string &text)
 +{
 +    return wxString::FromUTF8(text.data(), text.size());
++}
++
++wxString temperature_text(const std::optional<double> &temperature)
++{
++    return temperature ? wxString::Format(_L("%.1f °C"), *temperature) : _L("—");
 +}
 +
 +wxColour theme_colour(const char *light)
@@ -18251,13 +18403,13 @@ index 0000000000000000000000000000000000000000..e5de28ca45651a36ee584d444013686d
 +class DrawSurface final : public wxWindow
 +{
 +public:
-+    DrawSurface(wxWindow *parent, const Live::Controller &controller, const PrinterProfile &profile)
++    DrawSurface(wxWindow *parent, const Live::Controller &controller, const PrinterProfile &profile, bool compact)
 +        : wxWindow(parent, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxWANTS_CHARS | wxBORDER_NONE),
 +          m_controller(controller), m_profile(profile)
 +    {
 +        SetBackgroundStyle(wxBG_STYLE_PAINT);
 +        SetCanFocus(true);
-+        SetMinSize(FromDIP(wxSize(488, 382)));
++        SetMinSize(FromDIP(compact ? wxSize(448, 280) : wxSize(488, 382)));
 +        SetCursor(wxCursor(wxCURSOR_CROSS));
 +        SetName(_L("Live Draw canvas"));
 +        SetToolTip(_L("Click the canvas to focus it. Hold the left button or Shift to draw when extrusion is enabled."));
@@ -18432,6 +18584,7 @@ index 0000000000000000000000000000000000000000..e5de28ca45651a36ee584d444013686d
 +        dc.SetPen(wxPen(filament, FromDIP(3), wxPENSTYLE_SOLID));
 +        for (const Live::Stroke &stroke : m_controller.trace())
 +            dc.DrawLine(project(stroke.from), project(stroke.to));
++        dc.DestroyClippingRegion();
 +        if (m_position && m_in_flight) {
 +            dc.SetPen(wxPen(active, FromDIP(1), wxPENSTYLE_SHORT_DASH));
 +            dc.SetBrush(*wxTRANSPARENT_BRUSH);
@@ -18652,8 +18805,11 @@ index 0000000000000000000000000000000000000000..e5de28ca45651a36ee584d444013686d
 +                   wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER),
 +          m_profile(profile), m_controller(settings, m_profile), m_timer(this), m_load_placed(std::move(load_placed))
 +    {
-+        const int margin = FromDIP(16);
-+        const int gap = FromDIP(8);
++        const wxWindow *anchor = parent ? parent : this;
++        const wxDisplay display(anchor);
++        const bool compact = display.IsOk() && anchor->ToDIP(display.GetClientArea().height) < 680;
++        const int margin = FromDIP(compact ? 8 : 16);
++        const int gap = FromDIP(compact ? 4 : 8);
 +        SetBackgroundColour(theme_colour("#FFFFFF"));
 +        auto *outer = new wxBoxSizer(wxVERTICAL);
 +        auto *body = new wxBoxSizer(wxHORIZONTAL);
@@ -18690,7 +18846,7 @@ index 0000000000000000000000000000000000000000..e5de28ca45651a36ee584d444013686d
 +        left->Add(m_use_physical, 0, wxBOTTOM, gap);
 +        m_use_physical->Show(m_profile.can_connect);
 +
-+        m_surface = new DrawSurface(this, m_controller, m_profile);
++        m_surface = new DrawSurface(this, m_controller, m_profile, compact);
 +        left->Add(m_surface, 1, wxEXPAND);
 +        m_coordinates = new Label(this, Label::Body_12, _L("X —   Y —   Z —"));
 +        left->Add(m_coordinates, 0, wxTOP, gap);
@@ -18711,6 +18867,8 @@ index 0000000000000000000000000000000000000000..e5de28ca45651a36ee584d444013686d
 +        m_status = new Label(this, Label::Body_12, wxEmptyString, LB_AUTO_WRAP);
 +        m_status->SetMinSize(FromDIP(wxSize(248, 45)));
 +        right->Add(m_status, 0, wxEXPAND | wxBOTTOM, gap);
++        if (m_profile.can_connect)
++            add_temperature_readout(*right, gap);
 +        m_ports_ui = new wxChoice(this, wxID_ANY);
 +        m_ports_ui->SetName(_L("USB port"));
 +        right->Add(m_ports_ui, 0, wxEXPAND | wxBOTTOM, gap);
@@ -18721,18 +18879,32 @@ index 0000000000000000000000000000000000000000..e5de28ca45651a36ee584d444013686d
 +        connection->Add(m_refresh, 1, wxEXPAND | wxRIGHT, gap);
 +        connection->Add(m_connect, 1, wxEXPAND);
 +        right->Add(connection, 0, wxEXPAND | wxBOTTOM, gap);
++        const auto add_action_pair = [right, gap, compact](Button *first, Button *second) {
++            if (!compact) {
++                right->Add(first, 0, wxEXPAND | wxBOTTOM, gap);
++                right->Add(second, 0, wxEXPAND | wxBOTTOM, gap);
++                return;
++            }
++            auto *row = new wxBoxSizer(wxHORIZONTAL);
++            row->Add(first, 1, wxEXPAND | wxRIGHT, gap);
++            row->Add(second, 1, wxEXPAND);
++            right->Add(row, 0, wxEXPAND | wxBOTTOM, gap);
++        };
 +        m_level_bed = make_button(this, _L("Level bed"));
 +        m_level_bed->SetToolTip(_L("Heat the empty bed, home and measure a bed mesh for this USB session."));
-+        right->Add(m_level_bed, 0, wxEXPAND | wxBOTTOM, gap);
 +        m_level_bed->Show(m_profile.can_connect);
 +        m_arm = make_button(this, _L("Arm live printing"), ButtonStyle::Confirm);
-+        right->Add(m_arm, 0, wxEXPAND | wxBOTTOM, gap);
++        add_action_pair(m_level_bed, m_arm);
 +        m_arm_tip = new Label(this, Label::Body_12, wxEmptyString, LB_AUTO_WRAP);
 +        m_arm_tip->SetMinSize(FromDIP(wxSize(248, 52)));
 +        right->Add(m_arm_tip, 0, wxEXPAND | wxBOTTOM, margin);
 +
-+        right->Add(new Label(this, Label::Head_14, _L("Flow")), 0, wxBOTTOM, gap);
++        auto *flow_heading = new Label(this, Label::Head_14, _L("Flow"));
 +        auto *flow_row = new wxBoxSizer(wxHORIZONTAL);
++        if (compact)
++            flow_row->Add(flow_heading, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, gap);
++        else
++            right->Add(flow_heading, 0, wxBOTTOM, gap);
 +        const std::array<wxString, flows.size()> flow_labels { _L("Low"), _L("Medium"), _L("High") };
 +        for (std::size_t i = 0; i < flows.size(); ++i) {
 +            m_flow_buttons[i] = make_button(this, flow_labels[i]);
@@ -18751,9 +18923,8 @@ index 0000000000000000000000000000000000000000..e5de28ca45651a36ee584d444013686d
 +        right->AddStretchSpacer();
 +        m_stop = make_button(this, _L("Emergency stop"), ButtonStyle::Alert);
 +        m_stop->SetToolTip(_L("Press Esc or click to stop motion immediately. You may need to reset the printer."));
-+        right->Add(m_stop, 0, wxEXPAND | wxBOTTOM, gap);
 +        m_finish = make_button(this, _L("Finish and cool"));
-+        right->Add(m_finish, 0, wxEXPAND | wxBOTTOM, gap);
++        add_action_pair(m_stop, m_finish);
 +        m_close = make_button(this, _L("Close"));
 +        right->Add(m_close, 0, wxEXPAND);
 +        body->Add(right, 0, wxEXPAND);
@@ -18830,6 +19001,53 @@ index 0000000000000000000000000000000000000000..e5de28ca45651a36ee584d444013686d
 +    }
 +
 +private:
++    void add_temperature_readout(wxBoxSizer &parent, int gap)
++    {
++        auto *readout = new wxFlexGridSizer(3, FromDIP(2), gap);
++        readout->AddGrowableCol(0);
++        for (const auto &label : {_L("Heater"), _L("Actual"), _L("Target")})
++            readout->Add(new Label(this, Label::Body_10, label), 0, wxALIGN_CENTER_VERTICAL);
++
++        const auto add_heater = [&](const wxString &heater, const wxString &actual_name, const wxString &target_name,
++                                    Label *&actual, Label *&target) {
++            readout->Add(new Label(this, Label::Body_12, heater), 0, wxALIGN_CENTER_VERTICAL);
++            actual = new Label(this, Label::Body_12, temperature_text(std::nullopt));
++            target = new Label(this, Label::Body_12, temperature_text(std::nullopt));
++            actual->SetName(actual_name);
++            target->SetName(target_name);
++            for (auto *value : {actual, target}) {
++                value->SetMinSize(FromDIP(wxSize(64, -1)));
++                readout->Add(value, 0, wxALIGN_CENTER_VERTICAL);
++            }
++        };
++        add_heater(_L("Nozzle"), _L("Nozzle actual temperature"), _L("Nozzle target temperature"), m_nozzle_actual, m_nozzle_target);
++        add_heater(_L("Bed"), _L("Bed actual temperature"), _L("Bed target temperature"), m_bed_actual, m_bed_target);
++        parent.Add(readout, 0, wxEXPAND | wxBOTTOM, FromDIP(2));
++        m_temperature_state = new Label(this, Label::Body_10, _L("Connect for temperature readings"));
++        parent.Add(m_temperature_state, 0, wxEXPAND | wxBOTTOM, gap);
++    }
++
++    void update_temperatures(const Snapshot &snapshot)
++    {
++        if (m_temperature_state == nullptr)
++            return;
++
++        const auto &temperatures = snapshot.temperatures;
++        m_nozzle_actual->SetLabel(temperature_text(temperatures.nozzle_actual));
++        m_nozzle_target->SetLabel(temperature_text(temperatures.nozzle_target));
++        m_bed_actual->SetLabel(temperature_text(temperatures.bed_actual));
++        m_bed_target->SetLabel(temperature_text(temperatures.bed_target));
++
++        const bool has_readings = temperatures.nozzle_actual || temperatures.nozzle_target ||
++                                  temperatures.bed_actual || temperatures.bed_target;
++        const bool has_connection = snapshot.phase != Phase::practice && snapshot.phase != Phase::finished &&
++                                    snapshot.phase != Phase::fault;
++        if (has_readings)
++            m_temperature_state->SetLabel(has_connection && snapshot.temperature_fresh ? _L("Live readings") : _L("Last readings · stale"));
++        else
++            m_temperature_state->SetLabel(has_connection ? _L("Waiting for readings…") : _L("Connect for temperature readings"));
++    }
++
 +    bool can_edit_reference() const
 +    {
 +        return !m_close_requested && reference_editable(m_controller.snapshot().phase);
@@ -19089,6 +19307,7 @@ index 0000000000000000000000000000000000000000..e5de28ca45651a36ee584d444013686d
 +    void update_controls(const Snapshot &snapshot)
 +    {
 +        const Phase phase = snapshot.phase;
++        m_controls_phase = phase;
 +        const bool open = phase == Phase::practice || phase == Phase::finished || phase == Phase::fault;
 +        const bool placing = phase == Phase::placing;
 +        const bool physical = m_use_physical->GetValue();
@@ -19109,6 +19328,7 @@ index 0000000000000000000000000000000000000000..e5de28ca45651a36ee584d444013686d
 +            m_last_message = snapshot.message;
 +            m_status->SetToolTip(ui_text(m_last_message));
 +        }
++        update_temperatures(snapshot);
 +
 +        if (show_confirmed_position(phase)) {
 +            const Vec3 &position = snapshot.position;
@@ -19143,10 +19363,10 @@ index 0000000000000000000000000000000000000000..e5de28ca45651a36ee584d444013686d
 +            m_toolhead_status->SetLabel(m_head_error);
 +        } else if (!m_head_selection.path.empty() || m_profile.stock_head) {
 +            const wxString source = m_head_selection.path.empty() ? ui_text(m_profile.stock_head_source) : wxString();
-+            m_toolhead_status->SetLabel(source.empty() ? _L("Toolhead mesh follows target · dot confirmed · dashed queued")
-+                : wxString::Format(_L("%s follows target · dot confirmed · dashed queued"), source));
++            m_toolhead_status->SetLabel(source.empty() ? _L("Toolhead mesh follows target · dot confirmed · dashed sent")
++                : wxString::Format(_L("%s follows target · dot confirmed · dashed sent"), source));
 +        } else {
-+            m_toolhead_status->SetLabel(_L("Approximate toolhead follows target · dot confirmed · dashed queued"));
++            m_toolhead_status->SetLabel(_L("Approximate toolhead follows target · dot confirmed · dashed sent"));
 +        }
 +        m_space->SetLabel(m_space_enabled ? _L("Extrusion enabled · Space") : _L("Extrusion disabled · Space"));
 +        m_ports_ui->Enable(m_profile.can_connect && open && !m_ports.empty() && !m_close_requested);
@@ -19210,12 +19430,15 @@ index 0000000000000000000000000000000000000000..e5de28ca45651a36ee584d444013686d
 +        m_controller.update(input, dt);
 +        snapshot = m_controller.snapshot();
 +        m_surface->present(snapshot);
-+        update_controls(snapshot);
++        if (snapshot.phase != m_controls_phase || snapshot.message != m_last_message || now >= m_next_controls_update) {
++            update_controls(snapshot);
++            m_next_controls_update = now + controls_update_interval;
++        }
 +    }
 +
 +    bool accepts_input()
 +    {
-+        return !m_close_requested && m_surface->HasFocus() && IsActive() && can_move(m_controller.snapshot().phase);
++        return !m_close_requested && m_surface->HasFocus() && IsActive() && can_move(m_controls_phase);
 +    }
 +
 +    void on_pointer_down(wxMouseEvent &event)
@@ -19325,8 +19548,10 @@ index 0000000000000000000000000000000000000000..e5de28ca45651a36ee584d444013686d
 +    {
 +        const int key = event.GetKeyCode();
 +        m_held.erase(key);
-+        if (key == WXK_SHIFT && !m_pointer_down)
++        if (key == WXK_SHIFT && !m_pointer_down) {
++            m_pointer_x = m_pointer_y = 0.0;
 +            m_controller.suspend();
++        }
 +        if (!motion_key(key) && key != WXK_SPACE)
 +            event.Skip();
 +    }
@@ -19336,8 +19561,10 @@ index 0000000000000000000000000000000000000000..e5de28ca45651a36ee584d444013686d
 +        if (!can_move(m_controller.snapshot().phase))
 +            return;
 +        m_space_enabled = !m_space_enabled;
-+        if (!m_space_enabled)
++        if (!m_space_enabled) {
++            m_pointer_x = m_pointer_y = 0.0;
 +            m_controller.suspend();
++        }
 +        update_controls(m_controller.snapshot());
 +    }
 +
@@ -19369,11 +19596,17 @@ index 0000000000000000000000000000000000000000..e5de28ca45651a36ee584d444013686d
 +    wxString m_reference_name;
 +    wxString m_reference_error;
 +    std::chrono::steady_clock::time_point m_last_tick;
++    std::chrono::steady_clock::time_point m_next_controls_update;
 +    DrawSurface *m_surface = nullptr;
 +    wxChoice *m_ports_ui = nullptr;
 +    std::vector<Mini::Port> m_ports;
 +    Label *m_phase_label = nullptr;
 +    Label *m_status = nullptr;
++    Label *m_nozzle_actual = nullptr;
++    Label *m_nozzle_target = nullptr;
++    Label *m_bed_actual = nullptr;
++    Label *m_bed_target = nullptr;
++    Label *m_temperature_state = nullptr;
 +    Label *m_coordinates = nullptr;
 +    Label *m_reference_label = nullptr;
 +    Label *m_arm_tip = nullptr;
@@ -19399,6 +19632,7 @@ index 0000000000000000000000000000000000000000..e5de28ca45651a36ee584d444013686d
 +    View m_view = View::top;
 +    Flow m_flow = Flow::medium;
 +    Phase m_last_phase = Phase::practice;
++    Phase m_controls_phase = Phase::practice;
 +    std::set<int> m_held;
 +    std::optional<wxPoint> m_last_pointer;
 +    double m_pointer_x = 0.0;
@@ -19692,7 +19926,7 @@ index 0000000000000000000000000000000000000000..e5f07b599d322620def98077a8347ff7
 +} // namespace Slic3r
 diff --git a/src/slic3r/GUI/LayerDepotLiveDrawMotion.cpp b/src/slic3r/GUI/LayerDepotLiveDrawMotion.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..88edc2f118a0036ee6ad51d22b759d8775ede505
+index 0000000000000000000000000000000000000000..537ee4bd13dd65a4b24c5aae6642a511f4057042
 --- /dev/null
 +++ b/src/slic3r/GUI/LayerDepotLiveDrawMotion.cpp
 @@ -0,0 +1,328 @@
@@ -19940,8 +20174,8 @@ index 0000000000000000000000000000000000000000..88edc2f118a0036ee6ad51d22b759d87
 +    const bool released_key = released_axis(m_keyboard.x, keyboard.x) || released_axis(m_keyboard.y, keyboard.y)
 +        || released_axis(m_keyboard.z, keyboard.z);
 +    if (started_drawing || released_drawing || released_key) {
-+        // The preceding command is physically drained. Never consume an old
-+        // target after releasing a drawing gate, a jog key, or changing axes.
++        // Anchor to the latest accepted endpoint. The live controller settles
++        // submitted motion when steering is revoked, then plans from new input.
 +        m_target = m_position;
 +        m_velocity = {};
 +    }
@@ -20026,10 +20260,10 @@ index 0000000000000000000000000000000000000000..88edc2f118a0036ee6ad51d22b759d87
 +} // namespace Slic3r::GUI::LayerDepotLiveDraw
 diff --git a/src/slic3r/GUI/LayerDepotLiveDrawMotion.hpp b/src/slic3r/GUI/LayerDepotLiveDrawMotion.hpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..06d2ea37d7d2f998ecf8e5ee7fe6d793af2d1d76
+index 0000000000000000000000000000000000000000..17764bef4fdddf633c9b4b3b00f4c6817012d096
 --- /dev/null
 +++ b/src/slic3r/GUI/LayerDepotLiveDrawMotion.hpp
-@@ -0,0 +1,84 @@
+@@ -0,0 +1,85 @@
 +#pragma once
 +
 +#include <optional>
@@ -20098,6 +20332,7 @@ index 0000000000000000000000000000000000000000..06d2ea37d7d2f998ecf8e5ee7fe6d793
 +    std::optional<MotionStep> step(const MotionInput &input, double dt_seconds);
 +    void set_view(View view);
 +    void reset(Vec3 position);
++    void clear_target() { m_target = m_position; m_velocity = {}; }
 +    Vec3 position() const { return m_position; }
 +    Vec3 target() const { return m_target; }
 +
@@ -20847,10 +21082,10 @@ index 0000000000000000000000000000000000000000..cca714ed608da7fb644539eb5fe8bd22
 +} // namespace Slic3r::GUI::LayerDepotLiveDraw
 diff --git a/src/slic3r/GUI/LayerDepotMiniSerial.cpp b/src/slic3r/GUI/LayerDepotMiniSerial.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..d8494efadf720d83e9c7ba78bb5e93aa4e4e42bd
+index 0000000000000000000000000000000000000000..09a8bc3a5891e4aa245384bff144e2b17f702d75
 --- /dev/null
 +++ b/src/slic3r/GUI/LayerDepotMiniSerial.cpp
-@@ -0,0 +1,1192 @@
+@@ -0,0 +1,1360 @@
 +#include "LayerDepotMiniSerial.hpp"
 +
 +#ifdef SLIC3R_CURRENTLY_COMPILING_GUI_MODULE
@@ -20907,10 +21142,14 @@ index 0000000000000000000000000000000000000000..d8494efadf720d83e9c7ba78bb5e93aa
 +constexpr auto motion_timeout = 180s;
 +constexpr auto live_step_timeout = 5s;
 +constexpr auto live_idle_limit = 4s;
++constexpr auto live_temperature_poll_timeout = 1s;
 +constexpr auto live_cooldown_timeout = 5min;
 +constexpr double live_placement_temperature = 50.0;
 +constexpr double live_bed = 180.0;
 +constexpr double live_epsilon = 0.000001;
++constexpr std::size_t live_unsettled_limit = 3;
++constexpr double live_unsettled_distance_limit = 2.4;
++constexpr double live_unsettled_seconds_limit = 0.25;
 +
 +bool digit(char value) { return value >= '0' && value <= '9'; }
 +bool blank(char value) { return value == ' ' || value == '\t'; }
@@ -21082,16 +21321,16 @@ index 0000000000000000000000000000000000000000..d8494efadf720d83e9c7ba78bb5e93aa
 +    return result;
 +}
 +
-+enum class Reply { ordinary, firmware, numbered, input_shaper, position, nozzle_temperature, leveling };
++enum class Reply { ordinary, firmware, numbered, input_shaper, position, temperatures, leveling };
 +
-+struct NozzleTemperature { double actual; double target; };
++struct HeaterReading { double actual; double target; };
 +
 +struct Response {
 +    std::string identity;
 +    std::optional<std::size_t> resend;
 +    bool input_shaper = false;
 +    std::optional<LivePoint> position;
-+    std::optional<NozzleTemperature> nozzle_temperature;
++    std::optional<LiveTemperatures> temperatures;
 +    std::optional<bool> leveling_enabled;
 +};
 +
@@ -21121,6 +21360,55 @@ index 0000000000000000000000000000000000000000..d8494efadf720d83e9c7ba78bb5e93aa
 +    return text.str();
 +}
 +
++struct PreparedLiveMove {
++    LivePoint to;
++    double distance;
++    double seconds;
++    bool extrudes;
++    std::string command;
++};
++
++std::optional<PreparedLiveMove> prepare_live_move(const LiveSettings &settings, const LivePoint &from, const LiveMove &move)
++{
++    const auto &requested = move.to;
++    const double margin = settings.line_width / 2.0;
++    if (!live_range(requested.x, margin, live_bed - margin) || !live_range(requested.y, margin, live_bed - margin)
++        || !live_range(requested.z, live_xyz_coordinate(settings.layer_height), live_bed)
++        || !live_range(move.feed_mm_min, 1.0, 12.0 * 60.0) || !live_range(move.extrusion_mm, 0, 0.5))
++        throw std::runtime_error(_u8L("The Live Draw move is outside the permitted coordinates, speed or extrusion range."));
++
++    const LivePoint target{live_xyz_coordinate(requested.x), live_xyz_coordinate(requested.y), live_xyz_coordinate(requested.z)};
++    if (!live_range(target.x, margin, live_bed - margin) || !live_range(target.y, margin, live_bed - margin))
++        throw std::runtime_error(_u8L("The Live Draw move is outside the printable bed."));
++    const double xy = std::hypot(target.x - from.x, target.y - from.y);
++    const double z = std::abs(target.z - from.z);
++    const double distance = std::hypot(xy, z);
++    const bool extrudes = move.extrusion_mm > 0.0;
++    if (distance <= live_epsilon && !extrudes) return {};
++    if (distance > 1.6 + live_epsilon || (extrudes && (xy <= live_epsilon || z > xy + live_epsilon)))
++        throw std::runtime_error(_u8L("The Live Draw move is too long or steep, or would extrude in place."));
++
++    double bounded_feed = std::min(move.feed_mm_min, 60.0 * (extrudes ? settings.print_speed : settings.travel_speed));
++    if (z > live_epsilon) bounded_feed = std::min(bounded_feed, 60.0 * settings.max_z_speed * distance / z);
++    if (extrudes) {
++        constexpr double pi = 3.14159265358979323846;
++        const double diameter = settings.filament_diameter;
++        const double volume = move.extrusion_mm * (pi / 4.0) * diameter * diameter;
++        const double maximum_area = settings.line_width * settings.layer_height * 1.5;
++        if (volume > distance * maximum_area + live_epsilon || move.extrusion_mm < 0.0000005)
++            throw std::runtime_error(_u8L("The requested Live Draw extrusion does not fit the move and selected material."));
++        bounded_feed = std::min(bounded_feed, 60.0 * settings.max_volumetric_speed * distance / volume);
++    }
++    const int feed = static_cast<int>(std::floor(bounded_feed));
++    if (feed < 1 || distance * 60.0 / feed > 0.35)
++        throw std::runtime_error(_u8L("The Live Draw move would take too long at its safe speed."));
++
++    auto command = "G1 X" + live_decimal(target.x) + " Y" + live_decimal(target.y) + " Z" + live_decimal(target.z);
++    if (extrudes) command += " E" + live_decimal(move.extrusion_mm, 6);
++    command += " F" + std::to_string(feed);
++    return PreparedLiveMove{target, distance, distance * 60.0 / feed, extrudes, std::move(command)};
++}
++
 +std::optional<LivePoint> reported_position(std::string_view report)
 +{
 +    if (!starts_with(report, "X:")) return {};
@@ -21134,20 +21422,57 @@ index 0000000000000000000000000000000000000000..d8494efadf720d83e9c7ba78bb5e93aa
 +    return {};
 +}
 +
-+std::optional<NozzleTemperature> reported_nozzle_temperature(std::string_view report)
++std::optional<HeaterReading> reported_heater(std::string_view report, std::string_view field, double maximum)
 +{
-+    if (!starts_with(report, "ok")) return {};
-+    report = trim(report.substr(2));
-+    if (!starts_with(report, "T:")) return {};
-+    std::istringstream values{std::string(report.substr(2))};
++    const auto index = report.find(field);
++    if (index == std::string_view::npos || (index != 0 && !blank(report[index - 1]))) return {};
++    std::istringstream values{std::string(report.substr(index + field.size()))};
 +    values.imbue(std::locale::classic());
-+    NozzleTemperature temperature{};
++    HeaterReading temperature{};
 +    char separator;
-+    if (values >> temperature.actual >> separator >> temperature.target && separator == '/'
-+        && live_range(temperature.actual, 1.0, 320.0) && live_range(temperature.target, 0.0, 320.0))
-+        return temperature;
++    if (!(values >> temperature.actual >> separator >> temperature.target) || separator != '/'
++        || !live_range(temperature.actual, -40.0, maximum) || !live_range(temperature.target, 0.0, maximum)) return {};
++    if (!values.eof() && !blank(static_cast<char>(values.peek()))) return {};
++    return temperature;
++}
++
++std::string_view inline_temperature_report(std::string_view reply)
++{
++    if (reply.size() <= 2 || (reply[0] != 'o' && reply[0] != 'O') || (reply[1] != 'k' && reply[1] != 'K')
++        || !blank(reply[2])) return {};
++    const auto report = trim(reply.substr(2));
++    if (starts_with(report, "T:") || starts_with(report, "B:")) return report;
 +    return {};
 +}
++
++std::optional<LiveTemperatures> reported_temperatures(std::string_view report)
++{
++    if (const auto inline_report = inline_temperature_report(report); !inline_report.empty()) report = inline_report;
++    if (starts_with(report, "echo:")) report = trim(report.substr(5));
++    if (!starts_with(report, "T:") && !starts_with(report, "B:")) return {};
++    const auto nozzle = reported_heater(report, "T:", 320.0);
++    const auto bed = reported_heater(report, "B:", 150.0);
++    if (!nozzle && !bed) return {};
++    LiveTemperatures temperatures;
++    if (nozzle) {
++        temperatures.nozzle_actual = nozzle->actual;
++        temperatures.nozzle_target = nozzle->target;
++    }
++    if (bed) {
++        temperatures.bed_actual = bed->actual;
++        temperatures.bed_target = bed->target;
++    }
++    temperatures.updated_at = Clock::now();
++    return temperatures;
++}
++
++struct UnsettledLiveMotion {
++    LivePoint to;
++    std::size_t count;
++    double distance;
++    double seconds;
++    bool extrudes;
++};
 +
 +struct LiveState {
 +    LiveSettings settings;
@@ -21156,6 +21481,7 @@ index 0000000000000000000000000000000000000000..d8494efadf720d83e9c7ba78bb5e93aa
 +    std::size_t next_number = 1;
 +    bool primed = false;
 +    bool retracted = false;
++    std::optional<UnsettledLiveMotion> unsettled{};
 +    Clock::time_point last_activity{};
 +    std::chrono::system_clock::time_point last_wall_activity{};
 +
@@ -21164,6 +21490,8 @@ index 0000000000000000000000000000000000000000..d8494efadf720d83e9c7ba78bb5e93aa
 +        last_activity = Clock::now();
 +        last_wall_activity = std::chrono::system_clock::now();
 +    }
++
++    const LivePoint &submitted_position() const { return unsettled ? unsettled->to : position; }
 +
 +    bool is_fresh() const
 +    {
@@ -21211,6 +21539,29 @@ index 0000000000000000000000000000000000000000..d8494efadf720d83e9c7ba78bb5e93aa
 +            return m_identity;
 +        } catch (...) {
 +            close();
++            throw;
++        }
++    }
++
++    std::optional<LiveTemperatures> live_temperatures() const
++    {
++        std::lock_guard lock(m_temperature_mutex);
++        return m_temperatures;
++    }
++
++    void poll_live_temperatures()
++    {
++        auto operation = begin_operation();
++        check_open();
++        if (m_identity.empty()) throw std::runtime_error(_u8L("Connect to a Prusa MINI+ before reading temperatures."));
++        if (m_paused) return;
++        try {
++            exchange("M105", {}, live_temperature_poll_timeout, Reply::temperatures);
++        } catch (...) {
++            // A failed exchange can leave a late ack on the wire. Close the
++            // session rather than let a later motion consume that reply.
++            if (m_live) abort_live();
++            else close();
 +            throw;
 +        }
 +    }
@@ -21350,59 +21701,48 @@ index 0000000000000000000000000000000000000000..d8494efadf720d83e9c7ba78bb5e93aa
 +        }
 +    }
 +
-+    void live_move(const LivePoint &requested, double feed_mm_min, double extrusion_mm)
++    void live_move(const LiveMove &move)
 +    {
 +        auto operation = begin_operation();
-+        auto &live = active_live();
-+        require_live_placement(live);
-+        require_fresh_live(live);
-+        const double margin = live.settings.line_width / 2.0;
-+        if (!live_range(requested.x, margin, live_bed - margin) || !live_range(requested.y, margin, live_bed - margin)
-+            || !live_range(requested.z, live_xyz_coordinate(live.settings.layer_height), live_bed)
-+            || !live_range(feed_mm_min, 1.0, 12.0 * 60.0) || !live_range(extrusion_mm, 0, 0.5))
-+            throw std::runtime_error(_u8L("The Live Draw move is outside the permitted coordinates, speed or extrusion range."));
-+        const LivePoint target{live_xyz_coordinate(requested.x), live_xyz_coordinate(requested.y), live_xyz_coordinate(requested.z)};
-+        if (!live_range(target.x, margin, live_bed - margin) || !live_range(target.y, margin, live_bed - margin))
-+            throw std::runtime_error(_u8L("The Live Draw move is outside the printable bed."));
-+        const double xy = std::hypot(target.x - live.position.x, target.y - live.position.y);
-+        const double z = std::abs(target.z - live.position.z);
-+        const double length = std::hypot(xy, z);
-+        const bool extrudes = extrusion_mm > 0.0;
-+        if (length <= live_epsilon && !extrudes) return;
-+        if (length > 1.6 + live_epsilon || (extrudes && (xy <= live_epsilon || z > xy + live_epsilon)))
-+            throw std::runtime_error(_u8L("The Live Draw move is too long or steep, or would extrude in place."));
-+
-+        double bounded_feed = std::min(feed_mm_min, 60.0 * (extrudes ? live.settings.print_speed : live.settings.travel_speed));
-+        if (z > live_epsilon) bounded_feed = std::min(bounded_feed, 60.0 * live.settings.max_z_speed * length / z);
-+        if (extrudes) {
-+            constexpr double pi = 3.14159265358979323846;
-+            const double diameter = live.settings.filament_diameter;
-+            const double volume = extrusion_mm * (pi / 4.0) * diameter * diameter;
-+            const double maximum_area = live.settings.line_width * live.settings.layer_height * 1.5;
-+            if (volume > length * maximum_area + live_epsilon || extrusion_mm < 0.0000005)
-+                throw std::runtime_error(_u8L("The requested Live Draw extrusion does not fit the move and selected material."));
-+            bounded_feed = std::min(bounded_feed, 60.0 * live.settings.max_volumetric_speed * length / volume);
-+        }
-+        const int feed = static_cast<int>(std::floor(bounded_feed));
-+        if (feed < 1 || length * 60.0 / feed > 0.35)
-+            throw std::runtime_error(_u8L("The Live Draw move would take too long at its safe speed."));
-+
++        auto &live = ready_for_live_motion();
++        auto step = prepare_live_move(live.settings, live.submitted_position(), move);
 +        try {
-+            if (extrudes && live.retracted) {
-+                live_command("G1 E0.800 F1200", live_step_timeout);
-+                live.retracted = false;
-+            } else if (!extrudes) {
-+                live_retract();
++            drain_live_motion(live);
++            if (step) {
++                send_live_motion(live, std::move(*step));
++                drain_live_motion(live);
 +            }
-+            auto command = "G1 X" + live_decimal(target.x) + " Y" + live_decimal(target.y) + " Z" + live_decimal(target.z);
-+            if (extrudes) command += " E" + live_decimal(extrusion_mm, 6);
-+            command += " F" + std::to_string(feed);
-+            live_command(std::move(command), live_step_timeout);
-+            live_command("M400", live_step_timeout);
-+            check_open();
-+            live.position = target;
-+            live.primed |= extrudes;
-+            live.mark_activity();
++        } catch (...) {
++            abort_live();
++            throw;
++        }
++    }
++
++    LiveMoveResult submit_live_move(const LiveMove &move)
++    {
++        auto operation = begin_operation();
++        auto &live = ready_for_live_motion();
++        auto step = prepare_live_move(live.settings, live.submitted_position(), move);
++        if (!step) return LiveMoveResult::no_motion;
++        if (live.unsettled && (live.unsettled->extrudes != step->extrudes || live.unsettled->count >= live_unsettled_limit
++            || live.unsettled->distance + step->distance > live_unsettled_distance_limit + live_epsilon
++            || live.unsettled->seconds + step->seconds > live_unsettled_seconds_limit + live_epsilon))
++            return LiveMoveResult::settle_required;
++        try {
++            send_live_motion(live, std::move(*step));
++            return LiveMoveResult::accepted;
++        } catch (...) {
++            abort_live();
++            throw;
++        }
++    }
++
++    void settle_live_moves()
++    {
++        auto operation = begin_operation();
++        auto &live = ready_for_live_motion();
++        try {
++            drain_live_motion(live);
 +        } catch (...) {
 +            abort_live();
 +            throw;
@@ -21412,10 +21752,9 @@ index 0000000000000000000000000000000000000000..d8494efadf720d83e9c7ba78bb5e93aa
 +    void live_pen_up()
 +    {
 +        auto operation = begin_operation();
-+        auto &live = active_live();
-+        require_live_placement(live);
-+        require_fresh_live(live);
++        auto &live = ready_for_live_motion();
 +        try {
++            drain_live_motion(live);
 +            if (live_retract()) {
 +                live_command("M400", live_step_timeout);
 +                live.mark_activity();
@@ -21431,7 +21770,7 @@ index 0000000000000000000000000000000000000000..d8494efadf720d83e9c7ba78bb5e93aa
 +        auto operation = begin_operation();
 +        auto &live = active_live();
 +        require_fresh_live(live);
-+        if (Clock::now() - live.last_activity < 1s) return;
++        if (live.unsettled || Clock::now() - live.last_activity < 1s) return;
 +        try {
 +            // Buddy finalizes a serial job after five idle seconds. A short
 +            // dwell keeps its queue active while leaving all axes stationary.
@@ -21446,14 +21785,17 @@ index 0000000000000000000000000000000000000000..d8494efadf720d83e9c7ba78bb5e93aa
 +    void finish_live()
 +    {
 +        auto operation = begin_operation();
-+        const auto &live = active_live();
++        auto &live = active_live();
 +        try {
-+            if (!live.settings.placement_park && live.is_fresh()) {
-+                live_retract();
-+                const double lift = std::min(live_bed, live.position.z + 2.0);
-+                if (lift > live.position.z) {
-+                    const int feed = static_cast<int>(std::floor(live.settings.max_z_speed * 60.0));
-+                    live_command("G1 Z" + live_decimal(lift) + " F" + std::to_string(feed));
++            if (live.is_fresh()) {
++                drain_live_motion(live);
++                if (!live.settings.placement_park) {
++                    live_retract();
++                    const double lift = std::min(live_bed, live.position.z + 2.0);
++                    if (lift > live.position.z) {
++                        const int feed = static_cast<int>(std::floor(live.settings.max_z_speed * 60.0));
++                        live_command("G1 Z" + live_decimal(lift) + " F" + std::to_string(feed));
++                    }
 +                }
 +            }
 +            live_command("M400");
@@ -21488,6 +21830,44 @@ index 0000000000000000000000000000000000000000..d8494efadf720d83e9c7ba78bb5e93aa
 +    }
 +
 +private:
++    LiveState &ready_for_live_motion()
++    {
++        auto &live = active_live();
++        require_live_placement(live);
++        require_fresh_live(live);
++        return live;
++    }
++
++    void send_live_motion(LiveState &live, PreparedLiveMove step)
++    {
++        if (step.extrudes && live.retracted) {
++            live_command("G1 E0.800 F1200", live_step_timeout);
++            live.retracted = false;
++        } else if (!step.extrudes) {
++            live_retract();
++        }
++        live_command(std::move(step.command), live_step_timeout);
++        check_open();
++        if (!live.unsettled) live.unsettled.emplace(UnsettledLiveMotion{step.to, 0, 0.0, 0.0, step.extrudes});
++        live.unsettled->to = step.to;
++        ++live.unsettled->count;
++        live.unsettled->distance += step.distance;
++        live.unsettled->seconds += step.seconds;
++        live.primed |= step.extrudes;
++        live.mark_activity();
++    }
++
++    void drain_live_motion(LiveState &live)
++    {
++        if (!live.unsettled) return;
++        // The printer can acknowledge a G1 before making any physical move.
++        live_command("M400", live_step_timeout);
++        check_open();
++        live.position = live.unsettled->to;
++        live.unsettled.reset();
++        live.mark_activity();
++    }
++
 +    void check_live_ready(const LiveSettings &settings) const
 +    {
 +        check_open();
@@ -21541,11 +21921,12 @@ index 0000000000000000000000000000000000000000..d8494efadf720d83e9c7ba78bb5e93aa
 +            throw std::runtime_error(_u8L("The printer did not confirm its Live Draw start position."));
 +    }
 +
-+    NozzleTemperature live_nozzle_temperature()
++    HeaterReading live_nozzle_temperature()
 +    {
-+        const auto temperature = exchange("M105", {}, handshake_timeout, Reply::nozzle_temperature).nozzle_temperature;
-+        if (!temperature) throw std::runtime_error(_u8L("The printer did not report a usable Live Draw nozzle temperature."));
-+        return *temperature;
++        const auto reading = exchange("M105", {}, handshake_timeout, Reply::temperatures).temperatures;
++        if (!reading || !reading->nozzle_actual || !reading->nozzle_target || *reading->nozzle_actual < 1.0)
++            throw std::runtime_error(_u8L("The printer did not report a usable Live Draw nozzle temperature."));
++        return {*reading->nozzle_actual, *reading->nozzle_target};
 +    }
 +
 +    void cool_live_nozzle()
@@ -21661,6 +22042,10 @@ index 0000000000000000000000000000000000000000..d8494efadf720d83e9c7ba78bb5e93aa
 +                std::string line(trim(m_partial));
 +                m_partial.clear();
 +                if (!line.empty()) {
++                    if (const auto temperatures = reported_temperatures(line)) {
++                        std::lock_guard lock(m_temperature_mutex);
++                        m_temperatures = temperatures;
++                    }
 +                    log(true, line);
 +                    return line;
 +                }
@@ -21722,14 +22107,16 @@ index 0000000000000000000000000000000000000000..d8494efadf720d83e9c7ba78bb5e93aa
 +        Response result;
 +        bool rejected = false;
 +        const bool can_resend = reply == Reply::numbered || reply == Reply::leveling;
++        const bool temperature_query = reply == Reply::temperatures;
 +        for (;;) {
-+            auto line = read_line(m_paused ? Clock::now() + read_poll : expiry);
++            const bool paused = m_paused && !temperature_query;
++            auto line = read_line(paused ? Clock::now() + read_poll : expiry);
 +            if (!line) {
-+                if (m_paused) continue;
++                if (paused) continue;
 +                throw std::runtime_error(formatted(_u8L("The printer did not acknowledge %1%."), number ? std::to_string(*number) : wire));
 +            }
 +            if (consume_host_event(*line) || std::regex_search(*line, keepalive)) {
-+                expiry = Clock::now() + timeout;
++                if (!temperature_query) expiry = Clock::now() + timeout;
 +                continue;
 +            }
 +            if (reply == Reply::firmware && std::regex_search(*line, firmware_id)) result.identity = *line;
@@ -21762,7 +22149,13 @@ index 0000000000000000000000000000000000000000..d8494efadf720d83e9c7ba78bb5e93aa
 +                throw std::runtime_error(formatted(_u8L("The printer reported %1%."), *line));
 +            if (!std::regex_search(*line, acknowledgement) || (reply == Reply::firmware && result.identity.empty())) continue;
 +            if (number && std::regex_search(*line, match, advanced_ack) && parse_number(match[1].str()) != number) continue;
-+            if (reply == Reply::nozzle_temperature) result.nozzle_temperature = reported_nozzle_temperature(*line);
++            // Stock M105 owns its inline acknowledgment. A plain ok could
++            // be left over from another exchange, and an inline temperature
++            // acknowledgment cannot establish that Live Draw motion drained.
++            const bool temperature_ack = !inline_temperature_report(*line).empty();
++            if (temperature_query && !temperature_ack) continue;
++            if (!temperature_query && temperature_ack && (m_live || !number)) continue;
++            if (temperature_query) result.temperatures = reported_temperatures(*line);
 +            result.input_shaper &= !rejected;
 +            return result;
 +        }
@@ -21791,6 +22184,8 @@ index 0000000000000000000000000000000000000000..d8494efadf720d83e9c7ba78bb5e93aa
 +    Callbacks m_callbacks;
 +    std::mutex m_operation;
 +    std::mutex m_writer;
++    mutable std::mutex m_temperature_mutex;
++    std::optional<LiveTemperatures> m_temperatures;
 +    std::atomic<bool> m_closed = false;
 +    std::atomic<bool> m_stopping = false;
 +    std::string m_identity;
@@ -21817,10 +22212,18 @@ index 0000000000000000000000000000000000000000..d8494efadf720d83e9c7ba78bb5e93aa
 +
 +std::string Session::identify() { return m_impl->identify(); }
 +void Session::print(const std::filesystem::path &path) { m_impl->print(path); }
++std::optional<LiveTemperatures> Session::live_temperatures() const { return m_impl->live_temperatures(); }
++void Session::poll_live_temperatures() { m_impl->poll_live_temperatures(); }
 +void Session::level_live_bed(const LiveSettings &settings) { m_impl->level_live_bed(settings); }
 +LivePoint Session::begin_live(const LiveSettings &settings) { return m_impl->begin_live(settings); }
 +void Session::confirm_live_part() { m_impl->confirm_live_part(); }
-+void Session::live_move(const LivePoint &to, double feed_mm_min, double extrusion_mm) { m_impl->live_move(to, feed_mm_min, extrusion_mm); }
++void Session::live_move(const LivePoint &to, double feed_mm_min, double extrusion_mm)
++{
++    m_impl->live_move({to, feed_mm_min, extrusion_mm});
++}
++
++LiveMoveResult Session::submit_live_move(const LiveMove &move) { return m_impl->submit_live_move(move); }
++void Session::settle_live_moves() { m_impl->settle_live_moves(); }
 +void Session::live_pen_up() { m_impl->live_pen_up(); }
 +void Session::live_keepalive() { m_impl->live_keepalive(); }
 +void Session::finish_live() { m_impl->finish_live(); }
@@ -22045,10 +22448,10 @@ index 0000000000000000000000000000000000000000..d8494efadf720d83e9c7ba78bb5e93aa
 +} // namespace Slic3r::GUI::LayerDepotMini
 diff --git a/src/slic3r/GUI/LayerDepotMiniSerial.hpp b/src/slic3r/GUI/LayerDepotMiniSerial.hpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..9591bb47d01d30dffaa615ee8b9aee414bf3246b
+index 0000000000000000000000000000000000000000..942aeb4697211d8485b1e1e9c204a7a8fdbcf4ff
 --- /dev/null
 +++ b/src/slic3r/GUI/LayerDepotMiniSerial.hpp
-@@ -0,0 +1,96 @@
+@@ -0,0 +1,121 @@
 +#pragma once
 +
 +#include <chrono>
@@ -22092,6 +22495,22 @@ index 0000000000000000000000000000000000000000..9591bb47d01d30dffaa615ee8b9aee41
 +
 +struct LivePoint { double x; double y; double z; };
 +
++struct LiveMove {
++    LivePoint to;
++    double feed_mm_min;
++    double extrusion_mm;
++};
++
++enum class LiveMoveResult { accepted, no_motion, settle_required };
++
++struct LiveTemperatures {
++    std::optional<double> nozzle_actual;
++    std::optional<double> nozzle_target;
++    std::optional<double> bed_actual;
++    std::optional<double> bed_target;
++    std::chrono::steady_clock::time_point updated_at;
++};
++
 +struct LiveSettings {
 +    double nozzle_diameter = 0.4;
 +    double filament_diameter = 1.75;
@@ -22123,15 +22542,24 @@ index 0000000000000000000000000000000000000000..9591bb47d01d30dffaa615ee8b9aee41
 +    std::string identify();
 +    void print(const std::filesystem::path &path);
 +
-+    // Live drawing runs on the USB worker after identify(). Each movement
-+    // returns only once its motion has drained. Emergency stop can interrupt
-+    // arming and movement from a second worker.
++    // Read the cache while the USB worker is busy. Run an explicit poll on
++    // that worker between other commands, after identify().
++    std::optional<LiveTemperatures> live_temperatures() const;
++    void poll_live_temperatures();
++
++    // Live drawing runs on the USB worker after identify(). Emergency stop
++    // can interrupt arming and movement from a second worker.
 +    // Leveling is optional and needs a clear bed. Arming homes again and can
 +    // restore a mesh made on this connection at the same bed temperature.
 +    void level_live_bed(const LiveSettings &settings = {});
 +    LivePoint begin_live(const LiveSettings &settings = {});
 +    void confirm_live_part();
++    // The synchronous helper returns only after motion has drained.
 +    void live_move(const LivePoint &to, double feed_mm_min, double extrusion_mm);
++    // Submit one latest move. An acknowledgment only records that it entered
++    // the firmware planner. Settle explicitly before confirming execution.
++    LiveMoveResult submit_live_move(const LiveMove &move);
++    void settle_live_moves();
 +    void live_pen_up();
 +    void live_keepalive();
 +    void finish_live();
@@ -23775,7 +24203,7 @@ index c301b06cfe3949ff8f62af37414d461d8ca1a807..83db5b8a015fa6fb49bced17ecab4986
      wxBoxSizer*                     m_sizer;
      // BBS: use Button
 diff --git a/src/slic3r/GUI/Plater.cpp b/src/slic3r/GUI/Plater.cpp
-index 0b67d1aa3e63ed5a853eca01f114ea0a068fa4cb..bf1825d8050e8816eac2c2ee5d2f7454eb3e39c1 100644
+index 0b67d1aa3e63ed5a853eca01f114ea0a068fa4cb..b7c3620324c0781f093ecbf1c8a13b3ab06694dc 100644
 --- a/src/slic3r/GUI/Plater.cpp
 +++ b/src/slic3r/GUI/Plater.cpp
 @@ -291,6 +291,18 @@
@@ -24200,7 +24628,7 @@ index 0b67d1aa3e63ed5a853eca01f114ea0a068fa4cb..bf1825d8050e8816eac2c2ee5d2f7454
 +        std::abs(profile.build_height - 180.0) <= 0.001 && std::abs(config.opt_float("z_offset")) <= 0.0001 &&
 +        plate->get_exclude_areas().empty() && presets->filament_presets.size() == 1 && !sidebar().has_broken_mixed_filament();
 +    const bool is_mini = supports_stream_to_printer();
-+    profile.max_z = profile.can_connect ? 40.0 : profile.build_height;
++    profile.max_z = profile.can_connect ? 180.0 : profile.build_height;
 +    if (!is_mini) {
 +        const auto clearance = [&config](const char *key, double fallback) {
 +            const auto *option = config.option<ConfigOptionFloat>(key);

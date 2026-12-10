@@ -323,6 +323,215 @@ int main(int argc, char **argv)
         printer.print(job);
     }
 
+    std::cerr << "live temperature polling is read-only and leaves missing readings unavailable\n";
+    {
+        auto port = std::make_unique<Fake>();
+        auto *fake = port.get();
+        unsigned polls = 0;
+        fake->answer = [&](Fake &self, const auto &line) {
+            if (line != "M105") {
+                self.ack(line);
+            } else if (++polls == 1) {
+                self.reply("ok\nok T:21.7/0.0 B:23.4 /0.0 @:0\r\n");
+            } else if (polls == 2) {
+                self.reply("ok T:193.8 /215.0\n");
+            } else {
+                self.reply("T:50.0/60.0junk B:500/0\nok T:0\n");
+            }
+        };
+        Session printer(std::move(port));
+        assert(!printer.live_temperatures());
+        assert(failure([&] { printer.poll_live_temperatures(); }).find("Connect") != std::string::npos);
+        assert(fake->sent.empty());
+        printer.identify();
+        const auto before = std::chrono::steady_clock::now();
+        printer.poll_live_temperatures();
+        const auto room = printer.live_temperatures();
+        assert(room && room->nozzle_actual == 21.7 && room->nozzle_target == 0.0);
+        assert(room->bed_actual == 23.4 && room->bed_target == 0.0 && room->updated_at >= before);
+        printer.poll_live_temperatures();
+        const auto partial = printer.live_temperatures();
+        assert(partial && partial->nozzle_actual == 193.8 && partial->nozzle_target == 215.0);
+        assert(!partial->bed_actual && !partial->bed_target && partial->updated_at >= room->updated_at);
+        printer.poll_live_temperatures();
+        assert(printer.live_temperatures()->updated_at == partial->updated_at);
+        assert((fake->sent == std::vector<std::string>{"M115", "M105", "M105", "M105"}));
+    }
+
+    std::cerr << "latest live moves submit one command each and share a bounded firmware fence\n";
+    {
+        auto port = std::make_unique<Fake>();
+        auto *fake = port.get();
+        std::atomic<bool> hold_move{false};
+        std::atomic<bool> hold_fence{false};
+        fake->answer = [&](Fake &self, const auto &line) {
+            if (line.find(" G1 X90.500 ") != std::string::npos && hold_move.exchange(false)) return;
+            if (line.find(" M400*") == std::string::npos || !hold_fence.exchange(false)) self.ack(line);
+        };
+        Session printer(std::move(port));
+        printer.identify();
+        const auto start = printer.begin_live();
+        const auto armed = fake->sent.size();
+        assert(printer.submit_live_move({start, 600, 0.0}) == LiveMoveResult::no_motion);
+        hold_move = true;
+        auto submitting = std::async(std::launch::async, [&] { return printer.submit_live_move({{90.5, 90, .2}, 720, 0.0}); });
+        assert(fake->wait_for_wire(armed + 1));
+        fake->reply("ok T:209.1/215 B:59.9/60\n");
+        assert(submitting.wait_for(20ms) == std::future_status::timeout);
+        assert(failure([&] { printer.submit_live_move({{91, 90, .2}, 720, 0.0}); }).find("busy") != std::string::npos);
+        fake->reply("ok\n");
+        assert(submitting.get() == LiveMoveResult::accepted);
+        assert(fake->sent.size() == armed + 1 && fake->sent.back().find(" G1 X90.500 ") != std::string::npos);
+        assert(failure([&] { printer.submit_live_move({{90.9, 181, .2}, 720, 0.0}); }).find("outside") != std::string::npos);
+        assert(fake->sent.size() == armed + 1);
+        assert(printer.submit_live_move({{90.9, 90, .2}, 720, .002}) == LiveMoveResult::settle_required);
+        assert(fake->sent.size() == armed + 1);
+        assert(printer.submit_live_move({{91, 90, .2}, 720, 0.0}) == LiveMoveResult::accepted);
+        assert(printer.submit_live_move({{91.5, 90, .2}, 720, 0.0}) == LiveMoveResult::accepted);
+        assert(printer.submit_live_move({{92, 90, .2}, 720, 0.0}) == LiveMoveResult::settle_required);
+        assert(fake->sent.size() == armed + 3 && fake->sent.back().find(" G1 X91.500 ") != std::string::npos);
+
+        hold_fence = true;
+        auto fencing = std::async(std::launch::async, [&] { printer.settle_live_moves(); });
+        assert(fake->wait_for_wire(armed + 4));
+        assert(fencing.wait_for(20ms) == std::future_status::timeout);
+        assert(failure([&] { printer.submit_live_move({{92, 90, .2}, 720, 0.0}); }).find("busy") != std::string::npos);
+        {
+            std::lock_guard access(fake->lock);
+            assert(fake->sent.size() == armed + 4 && fake->sent.back().find(" M400*") != std::string::npos);
+        }
+        fake->reply("ok T:209.9/215 B:60/60\n");
+        assert(fencing.wait_for(20ms) == std::future_status::timeout);
+        fake->reply("ok\n");
+        fencing.get();
+        printer.settle_live_moves();
+        assert(fake->sent.size() == armed + 4);
+
+        assert(printer.submit_live_move({{92.75, 90, .2}, 720, 0.0}) == LiveMoveResult::accepted);
+        assert(printer.submit_live_move({{94, 90, .2}, 720, 0.0}) == LiveMoveResult::settle_required);
+        assert(fake->sent.back().find(" G1 X92.750 ") != std::string::npos);
+        printer.settle_live_moves();
+        assert(printer.submit_live_move({{93.75, 90, .2}, 480, 0.0}) == LiveMoveResult::accepted);
+        assert(printer.submit_live_move({{94.80, 90, .2}, 480, 0.0}) == LiveMoveResult::settle_required);
+        assert(fake->sent.back().find(" G1 X93.750 ") != std::string::npos);
+        printer.settle_live_moves();
+        assert(printer.submit_live_move({{95.25, 90, .2}, 300, 0.0}) == LiveMoveResult::accepted);
+        assert(printer.submit_live_move({{95.30, 90, .2}, 300, 0.0}) == LiveMoveResult::settle_required);
+        printer.finish_live();
+        assert(fake->sent[fake->sent.size() - 7].find(" M400*") != std::string::npos);
+        assert(fake->sent[fake->sent.size() - 6].find(" G1 Z2.200 ") != std::string::npos);
+        assert(fake->sent.back().find(" M84*") != std::string::npos);
+    }
+
+    std::cerr << "a failed acknowledgment or fence leaves live motion unconfirmed\n";
+    for (const bool fail_fence : {false, true}) {
+        auto port = std::make_unique<Fake>();
+        auto *fake = port.get();
+        bool armed = false;
+        fake->answer = [&](Fake &self, const auto &line) {
+            if (armed && !fail_fence && line.find(" G1 X") != std::string::npos) self.reply("Resend:999\n");
+            else if (armed && fail_fence && line.find(" M400*") != std::string::npos) self.reply("Error:planner stopped\n");
+            else if (line != "M112") self.ack(line);
+        };
+        Session printer(std::move(port));
+        printer.identify();
+        printer.begin_live();
+        armed = true;
+        if (fail_fence) {
+            assert(printer.submit_live_move({{90.6, 90, .2}, 720, 0.0}) == LiveMoveResult::accepted);
+            assert(failure([&] { printer.settle_live_moves(); }).find("planner stopped") != std::string::npos);
+        } else {
+            assert(failure([&] { printer.submit_live_move({{90.6, 90, .2}, 720, 0.0}); }).find("different line") != std::string::npos);
+        }
+        assert(fake->dead && fake->sent.back() == "M112");
+    }
+
+    std::cerr << "an emergency stop interrupts a pending live position fence\n";
+    {
+        auto port = std::make_unique<Fake>();
+        auto *fake = port.get();
+        bool armed = false;
+        std::promise<void> requested_fence;
+        auto wait_for_fence = requested_fence.get_future();
+        fake->answer = [&](Fake &self, const auto &line) {
+            if (armed && line.find(" M400*") != std::string::npos) requested_fence.set_value();
+            else if (line != "M112") self.ack(line);
+        };
+        Session printer(std::move(port));
+        printer.identify();
+        printer.begin_live();
+        armed = true;
+        assert(printer.submit_live_move({{90.6, 90, .2}, 720, 0.0}) == LiveMoveResult::accepted);
+        auto fencing = std::async(std::launch::async, [&] { return failure([&] { printer.settle_live_moves(); }); });
+        assert(wait_for_fence.wait_for(2s) == std::future_status::ready);
+        printer.emergency_stop();
+        assert(fencing.wait_for(2s) == std::future_status::ready);
+        assert(fencing.get().find("Emergency stop requested") != std::string::npos);
+        assert(fake->dead && fake->sent.back() == "M112");
+    }
+
+    std::cerr << "thermal progress is available while a heating acknowledgment is pending\n";
+    {
+        auto port = std::make_unique<Fake>();
+        auto *fake = port.get();
+        std::promise<void> received;
+        auto reading_received = received.get_future();
+        fake->answer = [](Fake &self, const auto &line) {
+            if (line.find(" M109 R170*") != std::string::npos)
+                self.reply(" T:128.4/170.0 B:58.1/60.0 W:?\r\n");
+            else self.ack(line);
+        };
+        Callbacks callbacks;
+        callbacks.log = [&](bool incoming, const std::string &line) {
+            if (incoming && line.find("T:128.4") == 0) received.set_value();
+        };
+        Session printer(std::move(port), std::move(callbacks));
+        printer.identify();
+        auto arming = std::async(std::launch::async, [&] { return printer.begin_live(); });
+        assert(reading_received.wait_for(2s) == std::future_status::ready);
+        const auto warming = printer.live_temperatures();
+        assert(warming && warming->nozzle_actual == 128.4 && warming->nozzle_target == 170.0);
+        assert(warming->bed_actual == 58.1 && warming->bed_target == 60.0);
+        assert(arming.wait_for(20ms) == std::future_status::timeout);
+        assert(failure([&] { printer.poll_live_temperatures(); }).find("busy") != std::string::npos);
+        fake->reply("ok\n");
+        assert(arming.wait_for(2s) == std::future_status::ready);
+        assert(arming.get().x == 90.0);
+        printer.finish_live();
+    }
+
+    std::cerr << "a temperature poll timeout cannot leave an unowned acknowledgment for movement\n";
+    for (const bool armed : {false, true}) {
+        auto port = std::make_unique<Fake>();
+        auto *fake = port.get();
+        fake->answer = [](Fake &self, const auto &line) {
+            if (line == "M105") self.reply("echo:busy: processing\nok\n");
+            else if (line != "M112") self.ack(line);
+        };
+        Session printer(std::move(port));
+        printer.identify();
+        if (armed) printer.begin_live();
+        assert(failure([&] { printer.poll_live_temperatures(); }).find("did not acknowledge M105") != std::string::npos);
+        assert(fake->dead && fake->sent.back() == (armed ? "M112" : "M105"));
+    }
+
+    std::cerr << "imported numbered M105 still accepts the stock thermal acknowledgment\n";
+    {
+        const auto temperature_job = file("temperature.gcode", "M105\nG1 X6\n");
+        auto port = std::make_unique<Fake>();
+        auto *fake = port.get();
+        fake->answer = [](Fake &self, const auto &line) {
+            if (line.find(" M105*") != std::string::npos) self.reply("ok T:24.5/0 B:25.0/0\n");
+            else self.ack(line);
+        };
+        Session printer(std::move(port));
+        printer.identify();
+        printer.print(temperature_job);
+        assert(fake->sent.size() == 5);
+        assert(fake->sent[2].find(" M105*") != std::string::npos && fake->sent[3].find(" G1 X6*") != std::string::npos);
+        assert(fake->sent.back().find(" M400*") != std::string::npos);
+    }
+
     std::cerr << "optional bed leveling probes once and reuses only a matching mesh\n";
     for (const bool matching_temperature : {true, false}) {
         auto port = std::make_unique<Fake>();
@@ -441,6 +650,7 @@ int main(int argc, char **argv)
         assert(find(" M109 R215*") == fake->sent.end() && find(" M140 S0*") == fake->sent.end());
         const auto arming_done = fake->sent.size();
         assert(failure([&] { printer.live_move({24.7, 45, 25}, 480, .02); }).find("Confirm physical part placement") != std::string::npos);
+        assert(failure([&] { printer.submit_live_move({{24.7, 45, 25}, 480, .02}); }).find("Confirm physical part placement") != std::string::npos);
         assert(failure([&] { printer.live_pen_up(); }).find("Confirm physical part placement") != std::string::npos);
         assert(fake->sent.size() == arming_done);
         if (confirm) {

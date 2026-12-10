@@ -2,7 +2,7 @@
 
 The native preview builds OrcaSlicer v2.5.3 at commit `40c05129f566f3aef354ef4f9a6b3761fc678365` with the changes in `orca-layer-depot.patch`. The Windows x64 build uses Visual Studio's clang-cl, CMake 4.3.0 and Ninja 1.13.2.
 
-Run **Build the native Layer Depot preview** in GitHub Actions. A successful run produces the `Layer-Depot-Native-0.3.5-Windows-x64.zip` archive. Extract it and open **Layer Depot.exe** from the top-level folder. Prepare, Preview, Design and printing run in the Layer Depot window. The version folder includes the upstream license, the source patch and exact build provenance.
+Run **Build the native Layer Depot preview** in GitHub Actions. A successful run produces the `Layer-Depot-Native-0.3.6-Windows-x64.zip` archive. Extract it and open **Layer Depot.exe** from the top-level folder. Prepare, Preview, Design and printing run in the Layer Depot window. The version folder includes the upstream license, the source patch and exact build provenance.
 
 ## Stream a plate
 
@@ -38,7 +38,7 @@ Open **Design → Live Draw** to start in Practice with the selected FFF preset�
 | **Low / Medium / High** and hold **Q / E** | Sets the base bead size and trims it down or up while held |
 | **Finish and cool** or **Esc** | Finish drains movement and switches off heat. While armed, Esc requests an emergency stop |
 
-The print-head ghost follows your drawing target. A separate marker shows the position confirmed by the printer, and the trace shows completed extrusion. You can cross earlier strokes. A straight upward jog travels without extruding even while the drawing input is held. Motion is capped, and extrusion scales with the distance actually moved. When the drawing area loses focus, it clears new input and retracts after any in-flight step. Live Draw ends after 90 seconds without motion.
+The print-head ghost follows your drawing target. A separate marker shows the position confirmed by the printer, and the trace shows completed extrusion. Elevation views and Z jogs cover the MINI+ preset’s full 180 mm height. Live Draw shows actual and target nozzle and bed temperatures. You can cross earlier strokes. A straight upward jog travels without extruding even while the drawing input is held. Motion is capped, and extrusion scales with the distance actually moved. When the drawing area loses focus, it clears new input and retracts after any in-flight motion. Live Draw ends and turns off the heaters after five minutes without motion.
 
 **Import mesh…** centers an STL, OBJ, or 3MF on the plate. **Use placed model** keeps the selected model’s position. The reference appears in all five views, and **Position…** adjusts its XY offsets and rotation. Choose **Use a physical part after homing** when a matching solid will be physically present. Keep the bed empty while leveling or arming. After the nozzle parks and cools, place and secure the part in the displayed position, clear your hands, then choose **Confirm part placed**. This mode supports parts up to 32 mm tall with room for the head to park.
 
@@ -62,4 +62,4 @@ The launcher links its checked-in Windows icon resource. After changing `assets/
 
 The upstream compatibility workflow compiles the portable MINI serial and Design code against the latest stable Orca source. Its fixtures inspect generated XYZ and extrusion moves and validate that a textured tilted tube passes the serial streamer's G-code preflight.
 
-Select **Publish the tested native ZIP as a GitHub preview release** when dispatching the workflow to publish the verified archive as `native-v0.3.5` and make it the current GitHub download. The native launcher checks `native-v` releases, verifies the ZIP's GitHub SHA-256 digest, and stages the newer version directory. Use **Restart to update** in the app once it is ready, or open **Layer Depot.exe** again to start the staged version.
+Select **Publish the tested native ZIP as a GitHub preview release** when dispatching the workflow to publish the verified archive as `native-v0.3.6` and make it the current GitHub download. The native launcher checks `native-v` releases, verifies the ZIP's GitHub SHA-256 digest, and stages the newer version directory. Use **Restart to update** in the app once it is ready, or open **Layer Depot.exe** again to start the staged version.
