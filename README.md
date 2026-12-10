@@ -2,6 +2,8 @@
 
 Layer Depot is a native Windows slicer built from OrcaSlicer, with direct USB streaming for the Prusa MINI+ and a **Design** workspace for experimental toolpaths. Slicing, preview, and printing run in the same window.
 
+Read the setup and troubleshooting guides for Windows, USB printing, Android Buddy, Design, and Live Draw. [Layer Depot documentation](docs/README.md)
+
 ## Download for Windows
 
 Use the **native Windows preview** on Windows 10 or 11 x64. Open the native releases list and look for a published release tagged `native-v…`. Download its `Layer-Depot-Native-<version>-Windows-x64.zip`, extract the entire archive, and open **Layer Depot.exe** from the top-level folder. Keep the adjacent `versions` folder with the launcher. [Native Windows releases](https://github.com/heyvian/layer-depot/releases?q=native-v&expanded=true)
