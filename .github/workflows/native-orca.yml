@@ -73,10 +73,17 @@ jobs:
         with:
           go-version: '1.27.5'
           cache: false
-      - name: Test the native launcher and updater
+      - name: Build and test the native launcher and updater
         if: ${{ !inputs.dependencies_only }}
         working-directory: native/launcher
-        run: go test ./...
+        shell: pwsh
+        env:
+          CGO_ENABLED: '0'
+        run: |
+          go test ./...
+          if ($LASTEXITCODE -ne 0) { throw "The native Windows launcher tests failed." }
+          go build -trimpath -buildvcs=false -ldflags "-s -w -H=windowsgui" -o (Join-Path $env:RUNNER_TEMP "layer-depot-launcher.exe") .
+          if ($LASTEXITCODE -ne 0) { throw "The native Windows launcher build failed." }
       - uses: lukka/get-cmake@a1a8216777d3cbbf5602c73b9ddd3e98257ecdc4
         with:
           cmakeVersion: ${{ env.ORCA_CMAKE }}
@@ -216,10 +223,6 @@ jobs:
         id: bundle
         if: ${{ !inputs.dependencies_only }}
         shell: pwsh
-        env:
-          GOOS: windows
-          GOARCH: amd64
-          CGO_ENABLED: '0'
         run: |
           $version = $env:LAYER_DEPOT_NATIVE_VERSION
           if ($version -cnotmatch '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$') {
@@ -233,24 +236,7 @@ jobs:
           $appDirectory = (Resolve-Path ".orca-native-src/build/OrcaSlicer").Path
           $null = New-Item -ItemType Directory -Path (Split-Path $versionDirectory)
           Copy-Item -LiteralPath $appDirectory -Destination $versionDirectory -Recurse
-
-          $vswhere = Join-Path ${env:ProgramFiles(x86)} "Microsoft Visual Studio/Installer/vswhere.exe"
-          $installation = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
-          if ($LASTEXITCODE -ne 0 -or !$installation) { throw "Visual Studio with x64 C++ tools is required." }
-          $devShell = Join-Path $installation "Common7/Tools/Launch-VsDevShell.ps1"
-          & $devShell -Arch amd64 -HostArch amd64 -SkipAutomaticLocation
-          Push-Location "native/launcher"
-          try {
-            $resource = Join-Path $env:RUNNER_TEMP "layer-depot-launcher.res"
-            & rc.exe /nologo /fo $resource layer-depot.rc
-            if ($LASTEXITCODE -ne 0) { throw "Could not compile the Layer Depot launcher icon." }
-            & cvtres.exe /nologo /machine:x64 /out:layer-depot_windows_amd64.syso $resource
-            if ($LASTEXITCODE -ne 0) { throw "Could not link the Layer Depot launcher icon resource." }
-            go build -trimpath -buildvcs=false -ldflags "-s -w -H=windowsgui" -o (Join-Path $staging "Layer Depot.exe") .
-            if ($LASTEXITCODE -ne 0) { throw "The native Windows launcher build failed." }
-          } finally {
-            Pop-Location
-          }
+          Copy-Item -LiteralPath (Join-Path $env:RUNNER_TEMP "layer-depot-launcher.exe") -Destination (Join-Path $staging "Layer Depot.exe")
 
           $sevenZip = "C:/Program Files/7-Zip/7z.exe"
           Push-Location $staging

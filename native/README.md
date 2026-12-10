@@ -58,6 +58,8 @@ The **Build and cache the Windows x64 dependencies** option prepares the depende
 
 The preview build runs the native unit suite, runs the installed executable's help command, and verifies that the extracted ZIP opens one responsive Layer Depot main window. It also tests that the updater can stage the exact release ZIP. The Windows package includes an app-local software OpenGL fallback. Printing over USB and Android still needs a trial with a physical Prusa MINI+. [Software renderer source and licenses](mesa/SOURCE.md)
 
+The launcher links its checked-in Windows icon resource. After changing `assets/layerform.ico`, regenerate it from `native/launcher` with `go run github.com/akavel/rsrc@v0.10.2 -arch amd64 -ico ../../assets/layerform.ico -o layer-depot_windows_amd64.syso`.
+
 The upstream compatibility workflow compiles the portable MINI serial and Design code against the latest stable Orca source. Its fixtures inspect generated XYZ and extrusion moves and validate that a textured tilted tube passes the serial streamer's G-code preflight.
 
 Select **Publish the tested native ZIP as a GitHub preview release** when dispatching the workflow to publish the verified archive as `native-v0.3.3` and make it the current GitHub download. The native launcher checks `native-v` releases, verifies the ZIP's GitHub SHA-256 digest, and stages the newer version directory. Use **Restart to update** in the app once it is ready, or open **Layer Depot.exe** again to start the staged version.
