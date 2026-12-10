@@ -26396,10 +26396,10 @@ index 0000000000000000000000000000000000000000..cca714ed608da7fb644539eb5fe8bd22
 +} // namespace Slic3r::GUI::LayerDepotLiveDraw
 diff --git a/src/slic3r/GUI/LayerDepotMiniSerial.cpp b/src/slic3r/GUI/LayerDepotMiniSerial.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..09a8bc3a5891e4aa245384bff144e2b17f702d75
+index 0000000000000000000000000000000000000000..06caf973036769fb2f8fa6dd137548855cef7bc0
 --- /dev/null
 +++ b/src/slic3r/GUI/LayerDepotMiniSerial.cpp
-@@ -0,0 +1,1360 @@
+@@ -0,0 +1,1439 @@
 +#include "LayerDepotMiniSerial.hpp"
 +
 +#ifdef SLIC3R_CURRENTLY_COMPILING_GUI_MODULE
@@ -26454,6 +26454,8 @@ index 0000000000000000000000000000000000000000..09a8bc3a5891e4aa245384bff144e2b1
 +constexpr auto handshake_timeout = 8s;
 +constexpr auto command_timeout = 30s;
 +constexpr auto motion_timeout = 180s;
++constexpr auto abort_response_timeout = 2s;
++constexpr auto stop_cleanup_timeout = 10s;
 +constexpr auto live_step_timeout = 5s;
 +constexpr auto live_idle_limit = 4s;
 +constexpr auto live_temperature_poll_timeout = 1s;
@@ -26647,6 +26649,18 @@ index 0000000000000000000000000000000000000000..09a8bc3a5891e4aa245384bff144e2b1
 +    std::optional<LiveTemperatures> temperatures;
 +    std::optional<bool> leveling_enabled;
 +};
++
++struct PrintStopRequested {};
++
++bool print_stop_requested(const std::atomic<bool> *request)
++{
++    return request && request->load(std::memory_order_relaxed);
++}
++
++void check_print_stop(const std::atomic<bool> *request)
++{
++    if (print_stop_requested(request)) throw PrintStopRequested{};
++}
 +
 +bool live_range(double value, double minimum, double maximum)
 +{
@@ -26880,39 +26894,48 @@ index 0000000000000000000000000000000000000000..09a8bc3a5891e4aa245384bff144e2b1
 +        }
 +    }
 +
-+    void print(const std::filesystem::path &path)
++    PrintResult print(const std::filesystem::path &path, const std::atomic<bool> *stop_requested)
 +    {
 +        auto operation = begin_operation();
 +        check_open();
 +        if (m_live) throw std::runtime_error(_u8L("Finish the current Live Draw session first."));
 +        if (m_identity.empty()) throw std::runtime_error(_u8L("Identify a Prusa MINI over USB before printing."));
++        if (print_stop_requested(stop_requested)) return PrintResult::stopped_before_start;
 +        auto input = open_gcode(path);
 +        const auto job = inspect_gcode(input, &m_closed);
++        if (print_stop_requested(stop_requested)) return PrintResult::stopped_before_start;
 +        input.clear();
 +        if (!input.seekg(0)) throw std::runtime_error(_u8L("Could not reopen the G-code file."));
 +        if (job.input_shaper) verify_input_shaper();
++        if (print_stop_requested(stop_requested)) return PrintResult::stopped_before_start;
 +
 +        m_leveled_bed_temperature.reset();
 +        m_printing = true;
 +        try {
 +            const auto reset = make_frame("M110 N0", 0, 0);
-+            exchange(reset.wire, reset.number, command_timeout);
++            exchange(reset.wire, reset.number, command_timeout, Reply::ordinary, stop_requested);
 +            progress(0, job.count);
 +            GcodeReader reader(input);
++            std::size_t next_number = 1;
 +            while (const auto frame = reader.next()) {
-+                send_numbered(*frame);
++                send_numbered(*frame, {}, Reply::numbered, stop_requested);
++                next_number = frame->number + 1;
 +                progress(frame->number, job.count);
 +            }
-+            send_numbered(make_frame("M400", job.count + 1, 0));
++            send_numbered(make_frame("M400", next_number, 0), {}, Reply::numbered, stop_requested);
 +            check_open();
++        } catch (const PrintStopRequested &) {
++            finish_print_state();
++            stop_print();
++            close();
++            return PrintResult::stopped;
 +        } catch (...) {
 +            close();
-+            m_printing = false;
-+            set_paused(false);
++            finish_print_state();
 +            throw;
 +        }
-+        m_printing = false;
-+        set_paused(false);
++        finish_print_state();
++        return PrintResult::completed;
 +    }
 +
 +    void level_live_bed(const LiveSettings &settings)
@@ -27144,6 +27167,52 @@ index 0000000000000000000000000000000000000000..09a8bc3a5891e4aa245384bff144e2b1
 +    }
 +
 +private:
++    void finish_print_state()
++    {
++        m_printing = false;
++        set_paused(false);
++    }
++
++    void stop_print()
++    {
++        // M108 releases a heat wait so the firmware can process its own abort.
++        write_command("M108");
++        write_command("M604");
++        const auto abort_expiry = Clock::now() + abort_response_timeout;
++        while (Clock::now() < abort_expiry) {
++            const auto line = read_line(abort_expiry);
++            if (!line) break;
++            consume_host_event(*line);
++            std::smatch action;
++            if (std::regex_search(*line, action, host_action)) {
++                const char name = *action[1].first;
++                if (name == 'c' || name == 'C') break;
++            }
++            if (line->find("M604") != std::string::npos && std::regex_search(*line, unknown_command)) break;
++        }
++
++        // The native abort can clear the G-code queue. Retry cleanup once if
++        // its marker was lost. With no native abort, M400 drains accepted moves.
++        for (unsigned attempt = 0; attempt < 2; ++attempt) {
++            const auto marker = "LAYER_DEPOT_STOP_" + std::to_string(Clock::now().time_since_epoch().count());
++            for (const char *command : {"M104 S0", "M140 S0", "M107", "M400"}) write_command(command);
++            write_command("M118 " + marker);
++
++            // A late ack from the interrupted print cannot confirm cleanup.
++            const auto expiry = Clock::now() + stop_cleanup_timeout;
++            while (Clock::now() < expiry) {
++                const auto line = read_line(expiry);
++                if (!line) break;
++                consume_host_event(*line);
++                if (*line != marker) continue;
++                const auto report = exchange("M105", {}, handshake_timeout, Reply::temperatures).temperatures;
++                if (report && report->nozzle_target == 0.0 && report->bed_target == 0.0) return;
++                throw std::runtime_error(_u8L("The printer did not report both heater targets off."));
++            }
++        }
++        throw std::runtime_error(_u8L("The printer did not confirm that motion stopped and cooling started."));
++    }
++
 +    LiveState &ready_for_live_motion()
 +    {
 +        auto &live = active_live();
@@ -27371,10 +27440,11 @@ index 0000000000000000000000000000000000000000..09a8bc3a5891e4aa245384bff144e2b1
 +        return {};
 +    }
 +
-+    std::optional<std::string> read_line(Clock::time_point expiry)
++    std::optional<std::string> read_line(Clock::time_point expiry, const std::atomic<bool> *stop_requested = nullptr)
 +    {
 +        for (;;) {
 +            check_open();
++            check_print_stop(stop_requested);
 +            if (auto line = buffered_line()) return line;
 +            const auto remaining = std::chrono::duration_cast<std::chrono::milliseconds>(expiry - Clock::now());
 +            if (remaining <= 0ms) return {};
@@ -27386,11 +27456,11 @@ index 0000000000000000000000000000000000000000..09a8bc3a5891e4aa245384bff144e2b1
 +        }
 +    }
 +
-+    void await_resume()
++    void await_resume(const std::atomic<bool> *stop_requested = nullptr)
 +    {
 +        for (auto line = buffered_line(); line; line = buffered_line()) consume_host_event(*line);
 +        while (m_paused) {
-+            if (auto line = read_line(Clock::now() + read_poll)) consume_host_event(*line);
++            if (auto line = read_line(Clock::now() + read_poll, stop_requested)) consume_host_event(*line);
 +        }
 +    }
 +
@@ -27408,15 +27478,21 @@ index 0000000000000000000000000000000000000000..09a8bc3a5891e4aa245384bff144e2b1
 +            throw std::runtime_error(_u8L("Could not confirm Input Shaper support on the MINI+. Slice again with the Standard MINI profile or install current official MINI+ firmware."));
 +    }
 +
-+    Response exchange(const std::string &wire, std::optional<std::size_t> number, std::chrono::milliseconds timeout,
-+                      Reply reply = Reply::ordinary)
++    void write_command(const std::string &wire, const std::atomic<bool> *stop_requested = nullptr)
 +    {
 +        {
 +            std::lock_guard lock(m_writer);
 +            check_open();
++            check_print_stop(stop_requested);
 +            m_transport->write(wire + "\n");
 +        }
 +        log(false, wire);
++    }
++
++    Response exchange(const std::string &wire, std::optional<std::size_t> number, std::chrono::milliseconds timeout,
++                      Reply reply = Reply::ordinary, const std::atomic<bool> *stop_requested = nullptr)
++    {
++        write_command(wire, stop_requested);
 +        auto expiry = Clock::now() + timeout;
 +        Response result;
 +        bool rejected = false;
@@ -27424,7 +27500,7 @@ index 0000000000000000000000000000000000000000..09a8bc3a5891e4aa245384bff144e2b1
 +        const bool temperature_query = reply == Reply::temperatures;
 +        for (;;) {
 +            const bool paused = m_paused && !temperature_query;
-+            auto line = read_line(paused ? Clock::now() + read_poll : expiry);
++            auto line = read_line(paused ? Clock::now() + read_poll : expiry, stop_requested);
 +            if (!line) {
 +                if (paused) continue;
 +                throw std::runtime_error(formatted(_u8L("The printer did not acknowledge %1%."), number ? std::to_string(*number) : wire));
@@ -27476,12 +27552,12 @@ index 0000000000000000000000000000000000000000..09a8bc3a5891e4aa245384bff144e2b1
 +    }
 +
 +    Response send_numbered(const Frame &frame, std::optional<std::chrono::milliseconds> timeout_override = {},
-+                           Reply reply = Reply::numbered)
++                           Reply reply = Reply::numbered, const std::atomic<bool> *stop_requested = nullptr)
 +    {
 +        const auto timeout = timeout_override.value_or(std::regex_search(frame.command, long_command) ? motion_timeout : command_timeout);
 +        for (unsigned retry = 0;; ++retry) {
-+            await_resume();
-+            auto result = exchange(frame.wire, frame.number, timeout, reply);
++            await_resume(stop_requested);
++            auto result = exchange(frame.wire, frame.number, timeout, reply, stop_requested);
 +            if (!result.resend) return result;
 +            if (*result.resend != frame.number)
 +                throw std::runtime_error(_u8L("The printer requested a different line. Streaming stopped to avoid replaying moves."));
@@ -27489,8 +27565,8 @@ index 0000000000000000000000000000000000000000..09a8bc3a5891e4aa245384bff144e2b1
 +                throw std::runtime_error(formatted(_u8L("The printer repeatedly rejected line %1%."), std::to_string(frame.number)));
 +            // A numbered rejection may be followed by a bare ok. The identifiable
 +            // M115 response separates it from the acknowledgment for the retry.
-+            await_resume();
-+            exchange("M115", {}, handshake_timeout, Reply::firmware);
++            await_resume(stop_requested);
++            exchange("M115", {}, handshake_timeout, Reply::firmware, stop_requested);
 +        }
 +    }
 +
@@ -27525,7 +27601,10 @@ index 0000000000000000000000000000000000000000..09a8bc3a5891e4aa245384bff144e2b1
 +}
 +
 +std::string Session::identify() { return m_impl->identify(); }
-+void Session::print(const std::filesystem::path &path) { m_impl->print(path); }
++PrintResult Session::print(const std::filesystem::path &path, const std::atomic<bool> *stop_requested)
++{
++    return m_impl->print(path, stop_requested);
++}
 +std::optional<LiveTemperatures> Session::live_temperatures() const { return m_impl->live_temperatures(); }
 +void Session::poll_live_temperatures() { m_impl->poll_live_temperatures(); }
 +void Session::level_live_bed(const LiveSettings &settings) { m_impl->level_live_bed(settings); }
@@ -27762,12 +27841,13 @@ index 0000000000000000000000000000000000000000..09a8bc3a5891e4aa245384bff144e2b1
 +} // namespace Slic3r::GUI::LayerDepotMini
 diff --git a/src/slic3r/GUI/LayerDepotMiniSerial.hpp b/src/slic3r/GUI/LayerDepotMiniSerial.hpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..942aeb4697211d8485b1e1e9c204a7a8fdbcf4ff
+index 0000000000000000000000000000000000000000..c3cb7330468bd54740c8467c2e573b9120e4e3f2
 --- /dev/null
 +++ b/src/slic3r/GUI/LayerDepotMiniSerial.hpp
-@@ -0,0 +1,121 @@
+@@ -0,0 +1,125 @@
 +#pragma once
 +
++#include <atomic>
 +#include <chrono>
 +#include <cstddef>
 +#include <filesystem>
@@ -27787,6 +27867,7 @@ index 0000000000000000000000000000000000000000..942aeb4697211d8485b1e1e9c204a7a8
 +};
 +
 +enum class UsbStatus { ready, detected_without_port, not_detected, unavailable };
++enum class PrintResult { completed, stopped_before_start, stopped };
 +
 +class Transport {
 +public:
@@ -27854,7 +27935,9 @@ index 0000000000000000000000000000000000000000..942aeb4697211d8485b1e1e9c204a7a8
 +    // Call identify and print on a worker. close and emergency_stop may
 +    // be called by a second worker to interrupt a pending acknowledgment.
 +    std::string identify();
-+    void print(const std::filesystem::path &path);
++    // Stop feeding the job, drain accepted moves, and verify heater shutdown.
++    // Keep the optional request flag alive until print returns.
++    PrintResult print(const std::filesystem::path &path, const std::atomic<bool> *stop_requested = nullptr);
 +
 +    // Read the cache while the USB worker is busy. Run an explicit poll on
 +    // that worker between other commands, after identify().
@@ -27889,10 +27972,10 @@ index 0000000000000000000000000000000000000000..942aeb4697211d8485b1e1e9c204a7a8
 +} // namespace Slic3r::GUI::LayerDepotMini
 diff --git a/src/slic3r/GUI/LayerDepotStreamDialog.cpp b/src/slic3r/GUI/LayerDepotStreamDialog.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..a06db3c5226121b25966b58a717e2f8def39c95a
+index 0000000000000000000000000000000000000000..9676b1f3b33a99c199873a33a1365193496398a6
 --- /dev/null
 +++ b/src/slic3r/GUI/LayerDepotStreamDialog.cpp
-@@ -0,0 +1,564 @@
+@@ -0,0 +1,607 @@
 +#include "LayerDepotStreamDialog.hpp"
 +
 +#include "GUI.hpp"
@@ -27936,6 +28019,12 @@ index 0000000000000000000000000000000000000000..a06db3c5226121b25966b58a717e2f8d
 +    std::atomic<std::size_t> sent{0};
 +    std::atomic<std::size_t> total{0};
 +    std::atomic<bool> paused{false};
++    std::atomic<bool> stop_requested{false};
++};
++
++struct StreamOperationResult {
++    std::string firmware;
++    Mini::PrintResult print = Mini::PrintResult::completed;
 +};
 +
 +class PrinterConnection
@@ -27980,7 +28069,7 @@ index 0000000000000000000000000000000000000000..a06db3c5226121b25966b58a717e2f8d
 +    return wxString::FromUTF8(text.data(), text.size());
 +}
 +
-+enum class Phase { Idle, Connecting, Connected, Printing, Stopping, Complete };
++enum class Phase { Idle, Connecting, Connected, Printing, Canceling, StopUnconfirmed, Stopping, Complete };
 +
 +class StreamSnapshot
 +{
@@ -28058,10 +28147,14 @@ index 0000000000000000000000000000000000000000..a06db3c5226121b25966b58a717e2f8d
 +        m_details->Hide();
 +
 +        auto *actions = new wxBoxSizer(wxHORIZONTAL);
++        m_cancel_print = new wxButton(&m_dialog, wxID_ANY, _L("Stop print"));
++        m_cancel_print->SetToolTip(_L("Stop the USB print and turn off the heaters. The printer may finish queued moves or park the print head."));
 +        m_stop = new wxButton(&m_dialog, wxID_ANY, _L("Emergency stop"));
++        m_stop->SetToolTip(_L("Halt the printer in an emergency. The printer will need a reset."));
 +        m_buddy = new wxButton(&m_dialog, wxID_ANY, _L("Android Buddy…"));
 +        m_close = new wxButton(&m_dialog, wxID_CANCEL, _L("Close"));
 +        m_start = new wxButton(&m_dialog, wxID_ANY, _L("Start print"));
++        actions->Add(m_cancel_print, 0, wxRIGHT, gap);
 +        actions->Add(m_stop, 0, wxRIGHT, gap);
 +        actions->Add(m_buddy, 0);
 +        actions->AddStretchSpacer();
@@ -28073,6 +28166,7 @@ index 0000000000000000000000000000000000000000..a06db3c5226121b25966b58a717e2f8d
 +        m_ports_control->Bind(wxEVT_CHOICE, &Impl::on_port, this);
 +        m_connect->Bind(wxEVT_BUTTON, &Impl::on_connect, this);
 +        m_start->Bind(wxEVT_BUTTON, &Impl::on_start, this);
++        m_cancel_print->Bind(wxEVT_BUTTON, &Impl::on_cancel_print, this);
 +        m_stop->Bind(wxEVT_BUTTON, &Impl::on_stop, this);
 +        m_buddy->Bind(wxEVT_BUTTON, &Impl::on_buddy, this);
 +        m_close->Bind(wxEVT_BUTTON, &Impl::on_close, this);
@@ -28094,7 +28188,7 @@ index 0000000000000000000000000000000000000000..a06db3c5226121b25966b58a717e2f8d
 +            m_interrupt.wait();
 +        if (m_connection) {
 +            if (const auto session = m_connection->cancel()) {
-+                if (m_phase == Phase::Printing) {
++                if (is_printing()) {
 +                    try {
 +                        session->emergency_stop();
 +                    } catch (...) {
@@ -28152,15 +28246,16 @@ index 0000000000000000000000000000000000000000..a06db3c5226121b25966b58a717e2f8d
 +    void update_controls()
 +    {
 +        const bool idle = m_phase == Phase::Idle;
-+        const bool connected = m_phase == Phase::Connected || m_phase == Phase::Complete;
++        const bool connected = m_phase == Phase::Connected || m_phase == Phase::Complete || m_phase == Phase::StopUnconfirmed;
 +        m_ports_control->Enable(idle && !m_ports.empty());
 +        m_reload->Enable(idle);
 +        m_connect->SetLabel(connected ? _L("Disconnect") : _L("Connect"));
 +        m_connect->Enable(connected || (idle && m_ports_control->GetSelection() != wxNOT_FOUND));
 +        m_start->Enable(m_phase == Phase::Connected);
-+        m_stop->Enable(m_phase == Phase::Printing);
++        m_cancel_print->Enable(m_phase == Phase::Printing);
++        m_stop->Enable(is_printing() || m_phase == Phase::StopUnconfirmed);
 +        m_buddy->Enable(idle);
-+        const bool printing = m_phase == Phase::Printing;
++        const bool printing = is_printing();
 +        m_close->SetLabel(printing ? _L("Hide") : _L("Close"));
 +        m_close->SetToolTip(printing ? _L("The print continues. Reopen this window from View → USB Print Status.") : wxString());
 +        m_close->Enable(m_phase != Phase::Stopping);
@@ -28214,7 +28309,7 @@ index 0000000000000000000000000000000000000000..a06db3c5226121b25966b58a717e2f8d
 +
 +    void on_connect(wxCommandEvent &)
 +    {
-+        if (m_phase == Phase::Connected || m_phase == Phase::Complete) {
++        if (m_phase == Phase::Connected || m_phase == Phase::Complete || m_phase == Phase::StopUnconfirmed) {
 +            interrupt(false, false);
 +            return;
 +        }
@@ -28235,9 +28330,9 @@ index 0000000000000000000000000000000000000000..a06db3c5226121b25966b58a717e2f8d
 +                auto session = std::make_shared<Mini::Session>(Mini::open_port(port), std::move(callbacks));
 +                if (!connection->publish(session)) {
 +                    session->close();
-+                    return std::string();
++                    return StreamOperationResult{};
 +                }
-+                return session->identify();
++                return StreamOperationResult{session->identify()};
 +            });
 +        } catch (const std::exception &error) {
 +            show_exception(_L("Could not start the USB connection."), error);
@@ -28260,9 +28355,8 @@ index 0000000000000000000000000000000000000000..a06db3c5226121b25966b58a717e2f8d
 +        if (!session)
 +            return;
 +        try {
-+            m_worker = std::async(std::launch::async, [session, gcode_path = m_snapshot.path] {
-+                session->print(gcode_path);
-+                return std::string();
++            m_worker = std::async(std::launch::async, [session, progress = m_counts, gcode_path = m_snapshot.path] {
++                return StreamOperationResult{{}, session->print(gcode_path, &progress->stop_requested)};
 +            });
 +        } catch (const std::exception &error) {
 +            show_exception(_L("Could not start the print."), error);
@@ -28300,8 +28394,18 @@ index 0000000000000000000000000000000000000000..a06db3c5226121b25966b58a717e2f8d
 +
 +    void on_stop(wxCommandEvent &)
 +    {
-+        if (m_phase == Phase::Printing)
++        if (is_printing() || m_phase == Phase::StopUnconfirmed)
 +            interrupt(true, false);
++    }
++
++    void on_cancel_print(wxCommandEvent &)
++    {
++        if (m_phase != Phase::Printing)
++            return;
++        m_counts->stop_requested.store(true, std::memory_order_relaxed);
++        m_phase = Phase::Canceling;
++        set_status(_L("G-code stream stopped. Waiting for the printer to stop and cool…"));
++        update_controls();
 +    }
 +
 +    void on_buddy(wxCommandEvent &)
@@ -28314,7 +28418,7 @@ index 0000000000000000000000000000000000000000..a06db3c5226121b25966b58a717e2f8d
 +    {
 +        if (m_phase == Phase::Stopping)
 +            return;
-+        if (m_phase == Phase::Printing) {
++        if (is_printing()) {
 +            m_dialog.Hide();
 +            return;
 +        }
@@ -28341,30 +28445,47 @@ index 0000000000000000000000000000000000000000..a06db3c5226121b25966b58a717e2f8d
 +    {
 +        if (ready(m_worker)) {
 +            try {
-+                const std::string result = m_worker.get();
++                const auto result = m_worker.get();
 +                if (m_phase == Phase::Connecting) {
 +                    m_phase = Phase::Connected;
 +                    set_status(_L("Original Prusa MINI+ verified. Select Start print when ready."));
-+                    set_details(usb_text(result));
-+                } else if (m_phase == Phase::Printing) {
-+                    m_phase = Phase::Complete;
-+                    m_progress->SetValue(100);
-+                    set_status(_L("Print complete. The printer finished executing the job."));
++                    set_details(usb_text(result.firmware));
++                } else if (is_printing()) {
++                    if (result.print == Mini::PrintResult::stopped) {
++                        m_connection.reset();
++                        m_phase = Phase::Idle;
++                        set_status(_L("Print stopped. Heater targets are off. Reconnect to print again."));
++                        set_details(wxEmptyString);
++                    } else if (result.print == Mini::PrintResult::stopped_before_start) {
++                        m_phase = Phase::Complete;
++                        m_progress->SetValue(0);
++                        set_status(_L("Print stopped before sending any job commands."));
++                    } else {
++                        m_phase = Phase::Complete;
++                        m_progress->SetValue(100);
++                        set_status(_L("Print complete. The printer finished executing the job."));
++                    }
 +                }
 +            } catch (const std::exception &error) {
 +                if (m_phase != Phase::Stopping) {
-+                    const bool printing = m_phase == Phase::Printing;
++                    const bool printing = is_printing();
++                    const bool canceling = m_phase == Phase::Canceling;
 +                    const bool sent_job = printing && m_counts->total.load() != 0;
-+                    if (const auto session = m_connection->cancel())
-+                        session->close();
-+                    m_connection.reset();
-+                    m_phase = Phase::Idle;
-+                    if (sent_job)
-+                        show_exception(_L("USB printing stopped. Check the printer and its heaters before retrying."), error);
-+                    else if (printing)
-+                        show_exception(_L("Could not start USB printing."), error);
-+                    else
-+                        show_exception(_L("Could not connect to an Original Prusa MINI+."), error);
++                    if (canceling) {
++                        m_phase = Phase::StopUnconfirmed;
++                        show_exception(_L("G-code streaming stopped. Check the printer and its heaters."), error);
++                    } else {
++                        if (const auto session = m_connection->cancel())
++                            session->close();
++                        m_connection.reset();
++                        m_phase = Phase::Idle;
++                        if (sent_job)
++                            show_exception(_L("USB printing stopped. Check the printer and its heaters before retrying."), error);
++                        else if (printing)
++                            show_exception(_L("Could not start USB printing."), error);
++                        else
++                            show_exception(_L("Could not connect to an Original Prusa MINI+."), error);
++                    }
 +                }
 +            }
 +            update_controls();
@@ -28396,13 +28517,15 @@ index 0000000000000000000000000000000000000000..a06db3c5226121b25966b58a717e2f8d
 +        }
 +        if (m_phase == Phase::Connecting) {
 +            m_progress->Pulse();
-+        } else if (m_phase == Phase::Printing) {
++        } else if (is_printing()) {
 +            const std::size_t total = m_counts->total.load();
 +            const std::size_t sent = m_counts->sent.load();
 +            if (total != 0)
 +                m_progress->SetValue(static_cast<int>(100.0 * std::min(sent, total) / total));
 +            else
 +                m_progress->Pulse();
++            if (m_phase == Phase::Canceling)
++                return;
 +            if (m_counts->paused.load())
 +                set_status(_L("The printer paused the job. Use its controls to resume or stop."));
 +            else if (total != 0 && sent >= total)
@@ -28415,10 +28538,12 @@ index 0000000000000000000000000000000000000000..a06db3c5226121b25966b58a717e2f8d
 +public:
 +    bool has_active_usb_operation() const
 +    {
-+        return m_phase == Phase::Connecting || m_phase == Phase::Printing || m_phase == Phase::Stopping;
++        return m_phase == Phase::Connecting || is_printing() || m_phase == Phase::StopUnconfirmed || m_phase == Phase::Stopping;
 +    }
 +
 +private:
++    bool is_printing() const { return m_phase == Phase::Printing || m_phase == Phase::Canceling; }
++
 +    LayerDepotStreamDialog &m_dialog;
 +    const StreamSnapshot m_snapshot;
 +    const wxString m_job_name;
@@ -28430,7 +28555,7 @@ index 0000000000000000000000000000000000000000..a06db3c5226121b25966b58a717e2f8d
 +    std::string m_manually_selected_port;
 +    std::shared_ptr<PrinterConnection> m_connection;
 +    std::shared_ptr<PrinterProgress> m_counts;
-+    std::future<std::string> m_worker;
++    std::future<StreamOperationResult> m_worker;
 +    std::future<void> m_interrupt;
 +    wxString m_status_text;
 +    std::optional<wxString> m_interrupt_error;
@@ -28438,6 +28563,7 @@ index 0000000000000000000000000000000000000000..a06db3c5226121b25966b58a717e2f8d
 +    wxButton *m_reload = nullptr;
 +    wxButton *m_connect = nullptr;
 +    wxButton *m_start = nullptr;
++    wxButton *m_cancel_print = nullptr;
 +    wxButton *m_stop = nullptr;
 +    wxButton *m_buddy = nullptr;
 +    wxButton *m_close = nullptr;

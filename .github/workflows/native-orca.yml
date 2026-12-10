@@ -20,7 +20,7 @@ concurrency:
   queue: max
 
 env:
-  LAYER_DEPOT_NATIVE_VERSION: '0.3.9'
+  LAYER_DEPOT_NATIVE_VERSION: '0.3.10'
   ORCA_TAG: v2.5.3
   ORCA_COMMIT: 40c05129f566f3aef354ef4f9a6b3761fc678365
   ORCA_CMAKE: '4.3.0'
@@ -352,6 +352,7 @@ jobs:
           Layer Depot is one native Windows slicer built from OrcaSlicer $ORCA_TAG. Extract the full ZIP and open **Layer Depot.exe** for Prepare, Preview, USB streaming and Design in the same window.
 
           - Keep editing, slicing and previewing while a USB job runs. Use **Hide** on the stream window, then reopen it from **View → USB Print Status** to check progress or stop the print.
+          - **Stop print** immediately cuts off the USB stream and requests the MINI+'s built-in print abort. Layer Depot verifies that motion has finished and the heaters are off. **Emergency stop** remains available for a full shutdown.
           - The **Process** list includes 62 presets adapted from PrusaSlicer 2.9.8. This includes all 39 MINI and MINI+ Standard and Input Shaper options across the four supported nozzles, 21 MK4 Input Shaper presets, and two MK3S 0.4 mm presets.
           - Click **Prepare** or **Preview** to switch directly. The separate arrow next to **Prepare** opens the workspace menu for **Design**.
           - Live Draw follows current steering input and lets the MINI+ firmware blend a few short moves. The on-screen dot and trace update as those moves finish.

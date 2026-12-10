@@ -221,6 +221,57 @@ int main(int argc, char **argv)
         assert(!fake->dead);
     }
 
+    std::cerr << "native abort, fallback, and unconfirmed stop all cut off the job before its current ack\n";
+    for (const auto &scenario : {std::pair{true, true}, std::pair{false, true}, std::pair{true, false}}) {
+        const auto [native_abort, confirmed] = scenario;
+        auto port = std::make_unique<Fake>();
+        auto *fake = port.get();
+        fake->answer = [native_abort = native_abort](Fake &self, const std::string &line) {
+            if (line.find("N1 M109 S215*") == 0 || line.find("M118 ") == 0 || line == "M105") return;
+            if (line == "M108") self.reply("ok N1\nok T:25.0 /0.0 B:25.0 /0.0\n");
+            else if (line == "M604") self.reply(native_abort ? "ok\n// action:cancel\n" : "echo:Unknown command: \"M604\"\nok\n");
+            else self.ack(line);
+        };
+        Session printer(std::move(port));
+        printer.identify();
+        const auto hot_job = file("stop-hot.gcode", "M109 S215\nG28\nG1 X2 Y5\n");
+        std::atomic<bool> request_stop = true;
+        assert(printer.print(hot_job, &request_stop) == PrintResult::stopped_before_start);
+        assert(fake->sent.size() == 1);
+
+        request_stop = false;
+        auto printing = std::async(std::launch::async, [&] { return printer.print(hot_job, &request_stop); });
+        assert(fake->wait_for_wire(3));
+        request_stop = true;
+        assert(fake->wait_for_wire(10));
+        assert(printing.wait_for(20ms) == std::future_status::timeout);
+        std::string marker;
+        {
+            std::lock_guard access(fake->lock);
+            assert(fake->sent.size() == 10);
+            assert(fake->sent[2].find("N1 M109 S215*") == 0);
+            assert(std::vector<std::string>(fake->sent.begin() + 3, fake->sent.begin() + 9)
+                   == (std::vector<std::string>{"M108", "M604", "M104 S0", "M140 S0", "M107", "M400"}));
+            assert(fake->sent[9].find("M118 LAYER_DEPOT_STOP_") == 0);
+            marker = fake->sent[9].substr(5);
+        }
+        fake->reply(marker + "\nok\n");
+        assert(fake->wait_for_wire(11));
+        assert(printing.wait_for(20ms) == std::future_status::timeout);
+        fake->reply(confirmed ? "ok T:210.0 /0.0 B:58.0 /0.0\n" : "ok T:210.0 /215.0 B:58.0 /0.0\n");
+        assert(printing.wait_for(2s) == std::future_status::ready);
+        assert(fake->sent.size() == 11 && fake->sent.back() == "M105");
+        if (confirmed) {
+            assert(printing.get() == PrintResult::stopped);
+            assert(fake->dead);
+        } else {
+            assert(failure([&] { printing.get(); }).find("both heater targets off") != std::string::npos);
+            assert(!fake->dead);
+            printer.emergency_stop();
+            assert(fake->sent.back() == "M112" && fake->dead);
+        }
+    }
+
     std::cerr << "display pause and cancellation\n";
     {
         auto port = std::make_unique<Fake>();
