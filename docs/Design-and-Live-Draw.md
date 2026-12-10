@@ -27,14 +27,14 @@ Open **Design → Live Draw…**. Practice uses the selected FFF preset’s rect
 | **Space** | Enable or disable extrusion |
 | **Low / Medium / High**, hold **Q / E** | Set the base flow, or temporarily lower or raise it |
 
-The ghost follows the target, the dot marks the confirmed printer position, and the trace shows completed extrusion. **Import mesh…** centers an STL, OBJ, or 3MF reference. **Use placed model** keeps the model’s plate position. **Position…** adjusts XY and rotation.
+The ghost follows the target, the dot marks the confirmed printer position, and the trace shows completed extrusion. You can draw across earlier strokes. A straight upward jog travels without extrusion, even with the drawing input held. **Import mesh…** centers an STL, OBJ, or 3MF reference. **Use placed model** keeps the model’s plate position. **Position…** adjusts XY and rotation.
 
 **Toolhead…** saves a ghost mesh per preset. Use millimeters and set the nozzle-tip origin or enter its coordinates. Practice includes original Ender-3 stock CAD and uses hotend meshes from presets when available. The MINI+ fallback is an approximate outline. USB clearance checks use the stock MINI+ carriage and probe model.
 
 ### Draw on the MINI+ over USB
 
-Use a stock MINI-family setup with the same plate and filament requirements as Design. Attach a micro-USB data cable, select the COM port, click **Connect**, then choose **Arm live printing**. Live Z is limited to 40 mm. End with **Finish and cool**. Press **Esc** to request an emergency stop. Drawing ends after 90 seconds without motion. [USB Printing](USB-Printing.md)
+Use a stock MINI-family setup with the same plate and filament requirements as Design. Clear the bed, attach a micro-USB data cable, select the COM port and click **Connect**. To measure a mesh, choose **Level bed**. **Arm live printing** homes and heats for drawing and reuses a mesh measured during the same connection at the selected bed temperature. Live Z is limited to 40 mm. End with **Finish and cool**. Press **Esc** to request an emergency stop. Drawing ends after 90 seconds without motion. [USB Printing](USB-Printing.md)
 
-For a physical reference, select **Use a physical part after homing**. Start with an empty bed. After homing and parking, secure the part in the displayed position and clear your hands before choosing **Confirm part placed**. Parts can be up to 32 mm tall and must leave room for parking. Keep the printer in sight. The clearance model uses the registered part and recorded deposits. A shifted part, loose filament, or an unmodeled fixture can still collide.
+For a physical reference, select **Use a physical part after homing**. Start with an empty bed. After homing and parking, secure the part in the displayed position and clear your hands before choosing **Confirm part placed**. Parts can be up to 32 mm tall and must leave room for parking. Keep the printer in sight. Clearance checks use the registered part, and earlier strokes can support new extrusion. A shifted part, loose filament, or an unmodeled fixture can still collide.
 
 Automated checks cover generated Design G-code, motion in Practice, and modeled clearance. Live drawing on a physical MINI+ still needs verification.

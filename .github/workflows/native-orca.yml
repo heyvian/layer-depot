@@ -20,7 +20,7 @@ concurrency:
   queue: max
 
 env:
-  LAYER_DEPOT_NATIVE_VERSION: '0.3.3'
+  LAYER_DEPOT_NATIVE_VERSION: '0.3.4'
   ORCA_TAG: v2.5.3
   ORCA_COMMIT: 40c05129f566f3aef354ef4f9a6b3761fc678365
   ORCA_CMAKE: '4.3.0'
@@ -351,6 +351,7 @@ jobs:
             cat > "$notes" <<EOF
           Layer Depot is one native Windows slicer built from OrcaSlicer $ORCA_TAG. Extract the full ZIP and open **Layer Depot.exe** for Prepare, Preview, USB streaming and Design in the same window.
 
+          - Live Draw lets you cross your own previous strokes and jog straight up even while holding the drawing input. Use **Level bed** on a clear bed before arming if you want to measure a mesh. **Arm live printing** homes the axes and heats the printer.
           - Slice with a Prusa MINI-family preset and choose **Print → Stream to Printer**. Windows 10 and 11 use their built-in USB Serial Device driver. The connection dialog checks when Windows sees a MINI+ without a COM port.
           - Choose **Android Buddy** in the stream dialog to send a job to a paired phone connected to the printer over USB.
           - Switch to **Design** from the Prepare tab to generate tilted tubes or modify a placed model's outer wall. Combine image-driven relief, flow and gaps with fuzzy or woven textures. Review the toolpath in **Preview**, then choose **Stream to Printer** or **Export G-code**.

@@ -1,4 +1,5 @@
 #include "LayerDepotLiveDrawSafety.hpp"
+#include "LayerDepotLiveDrawReference.hpp"
 
 #include <cstdlib>
 #include <iostream>
@@ -54,6 +55,12 @@ void check_limits()
     const Safety shorter(limits);
     expect(shorter, {20, 20, 11}, {20, 20, 12.1}, false, SafetyError::out_of_bounds, "above a configured height limit");
     expect(shorter, {20, 20, 11}, {20, 20, 11.9}, false, SafetyError::none, "travel below a configured height limit");
+
+    const ReferenceCheck obstacle{SafetyError::collision};
+    if (safety.check(start, {20, 20, 1.0}, false, &obstacle).error != SafetyError::collision) {
+        std::cerr << "upward travel bypassed a physical reference obstruction\n";
+        std::exit(EXIT_FAILURE);
+    }
 }
 
 void check_ordinary_strokes()
@@ -70,24 +77,25 @@ void check_ordinary_strokes()
         from = to;
     }
 
-    expect(safety, {48, 40, bed_z}, {46, 40, bed_z}, true, SafetyError::collision,
+    expect(safety, {48, 40, bed_z}, {46, 40, bed_z}, true, SafetyError::none,
            "reversing down a previously deposited bead");
-    expect(safety, {48, 40, bed_z}, {47.92, 40, bed_z}, true, SafetyError::collision,
-           "a tiny reversal cannot overwrite the last bead");
-    expect(safety, {22, 18, bed_z}, {22, 22, bed_z}, true, SafetyError::collision,
+    expect(safety, {48, 40, bed_z}, {47.92, 40, bed_z}, true, SafetyError::none,
+           "a tiny reversal may draw back over the last bead");
+    expect(safety, {22, 18, bed_z}, {22, 22, bed_z}, true, SafetyError::none,
            "extruding across two existing beads at the same height");
 }
 
 void check_lifted_travel()
 {
     Safety safety;
-    expect(safety, {20, 20, bed_z}, {27, 20, bed_z}, true, SafetyError::none, "planned stroke awaiting confirmation");
-    expect(safety, {23, 18, bed_z}, {23, 22, bed_z}, false, SafetyError::none,
-           "checking a stroke leaves unconfirmed material out of history");
     deposit(safety, {20, 20, bed_z}, {27, 20, bed_z}, "material under pen-up travel");
 
-    expect(safety, {23, 18, bed_z}, {23, 22, bed_z}, false, SafetyError::collision,
+    expect(safety, {23, 18, bed_z}, {23, 22, bed_z}, false, SafetyError::none,
            "pen-up movement crosses deposited material");
+    expect(safety, {27.3, 20, bed_z}, {27.3, 20, 0.8}, false, SafetyError::none,
+           "lifting from just beyond the active stroke endpoint");
+    expect(safety, {23, 20, bed_z}, {23, 20, 0.8}, false, SafetyError::none,
+           "lifting above the middle of a previously deposited line");
     expect(safety, {27, 20, bed_z}, {27, 20, 0.8}, false, SafetyError::none,
            "lifting from the active stroke endpoint");
     expect(safety, {23, 18, 0.8}, {23, 22, 0.8}, false, SafetyError::none,
@@ -96,7 +104,7 @@ void check_lifted_travel()
            "lowering in a clear area after lifted travel");
 
     safety.reset();
-    expect(safety, {23, 18, bed_z}, {23, 22, bed_z}, false, SafetyError::none,
+    expect(safety, {21, 20, 0.4}, {26, 20, 0.4}, true, SafetyError::unsupported,
            "reset releases the previous session's deposit history");
 }
 
@@ -116,8 +124,8 @@ void check_supported_ramps()
     expect(safety, {21, 20, 0.34}, {26, 21, 0.40}, true, SafetyError::unsupported,
            "ramp veering off its supporting line");
     deposit(safety, ramp_start, ramp_end, "gentle rising stroke over a continuous support bead");
-    expect(safety, ramp_end, {26, 20, 0.36}, false, SafetyError::collision,
-           "lowering at the ramp endpoint would plunge into the fresh bead");
+    expect(safety, ramp_end, {26, 20, 0.36}, false, SafetyError::none,
+           "the completed ramp does not block pen-up motion");
     expect(safety, ramp_end, {26, 20, 0.82}, false, SafetyError::none,
            "lifting the nozzle from the raised ramp endpoint");
 
@@ -131,18 +139,15 @@ void check_supported_ramps()
 void check_work_limit()
 {
     Safety safety;
-    // Seed a densely subdivided completed bead, then exercise the query budget.
-    DrawXYZ from{20, 20, bed_z};
-    for (int step = 1; step <= 5000; ++step) {
-        const DrawXYZ to{20 + static_cast<double>(step) / 1000.0, 20, bed_z};
-        safety.record_deposition(from, to);
-        from = to;
-    }
+    for (int step = 0; step < 40'000; ++step)
+        safety.record_deposition({20, 20, bed_z}, {25, 20, bed_z});
 
-    expect(safety, {22, 18, 0.8}, {22, 22, 0.8}, false, SafetyError::budget,
-           "excessive nearby history stops the clearance query");
-    expect(safety, {60, 60, 0.8}, {61, 60, 0.8}, false, SafetyError::none,
-           "dense history elsewhere permits a separate region's travel");
+    expect(safety, {22, 18, bed_z}, {22, 22, bed_z}, true, SafetyError::none,
+           "a saturated history does not block a bed-supported crossing");
+    expect(safety, {22, 20, bed_z}, {22, 20, 0.8}, false, SafetyError::none,
+           "a saturated history does not block lifting from a dense area");
+    expect(safety, {21, 20, 0.4}, {24, 20, 0.4}, true, SafetyError::none,
+           "dense history can still supply support for raised strokes");
 }
 
 } // namespace

@@ -64,6 +64,35 @@ int main()
     assert(draw.trace().empty());
     assert(draw.snapshot().position.z == 0.20);
 
+    draw.set_view(View::top);
+    input = {};
+    input.keyboard_view_x = 1;
+    input.keyboard_extrude = true;
+    for (int step = 0; step < 10; ++step)
+        draw.update(input, 0.10);
+    const auto forward = draw.snapshot().position;
+    input.keyboard_view_x = -1;
+    for (int step = 0; step < 4; ++step)
+        draw.update(input, 0.10);
+    assert(draw.snapshot().position.x < forward.x);
+    assert(draw.snapshot().pen_down);
+
+    const auto reversed = draw.snapshot().position;
+    const auto before_lift = draw.trace().size();
+    draw.set_view(View::north);
+    input = {};
+    input.keyboard_view_y = 1;
+    input.keyboard_extrude = true;
+    for (int step = 0; step < 15; ++step)
+        draw.update(input, 0.10);
+    assert(draw.snapshot().position.x == reversed.x);
+    assert(draw.snapshot().position.z > reversed.z + 0.5);
+    assert(!draw.snapshot().pen_down);
+    assert(draw.trace().size() == before_lift);
+
+    draw.level_bed();
+    assert(draw.snapshot().phase == Phase::practice);
+
     PrinterProfile ender;
     ender.name = "Creality Ender-3";
     ender.width = 220;
@@ -74,5 +103,5 @@ int main()
     assert(other.snapshot().position.x == 110 && other.snapshot().position.y == 110);
     other.connect("COM1");
     assert(other.snapshot().phase == Phase::practice);
-    std::cout << "Live Draw practice, predicted ghost, profile plate, focus suspension and unsupported ink checks passed.\n";
+    std::cout << "Live Draw controller, stroke crossing, pen-up lifting and unsupported extrusion fixtures passed.\n";
 }

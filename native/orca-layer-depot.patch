@@ -17279,10 +17279,10 @@ index 0000000000000000000000000000000000000000..3dd38e8f7c3e1dcb3eb4df5500240534
 +} // namespace Slic3r::GUI::LayerDepotDesign
 diff --git a/src/slic3r/GUI/LayerDepotLiveDrawController.cpp b/src/slic3r/GUI/LayerDepotLiveDrawController.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..8e1e408c839eb101e872d71bb4aba599d9b8078b
+index 0000000000000000000000000000000000000000..2dc22b226753f489f50277a0842520c1c8f34208
 --- /dev/null
 +++ b/src/slic3r/GUI/LayerDepotLiveDrawController.cpp
-@@ -0,0 +1,597 @@
+@@ -0,0 +1,615 @@
 +#include "LayerDepotLiveDrawController.hpp"
 +#include "LayerDepotLiveDrawReference.hpp"
 +#include "LayerDepotLiveDrawSafety.hpp"
@@ -17315,7 +17315,7 @@ index 0000000000000000000000000000000000000000..8e1e408c839eb101e872d71bb4aba599
 +constexpr double max_draw_height = 40.0;
 +constexpr std::size_t trace_limit = 5000;
 +
-+enum class Action { connect, arm, warm, move, retract, keepalive, finish };
++enum class Action { connect, level, arm, warm, move, retract, keepalive, finish };
 +
 +class Connection {
 +public:
@@ -17388,7 +17388,7 @@ index 0000000000000000000000000000000000000000..8e1e408c839eb101e872d71bb4aba599
 +
 +SafetyLimits clearance_settings(const Mini::LiveSettings& printer, const PrinterProfile& profile)
 +{
-+    return {printer.line_width, printer.layer_height, starting_z(printer), profile.max_z, profile.width, profile.depth, profile.can_connect};
++    return {printer.line_width, printer.layer_height, starting_z(printer), profile.max_z, profile.width, profile.depth};
 +}
 +
 +Mini::LivePoint placement_park(const ReferenceGeometry& geometry)
@@ -17468,6 +17468,16 @@ index 0000000000000000000000000000000000000000..8e1e408c839eb101e872d71bb4aba599
 +        }
 +    }
 +
++    void level_bed()
++    {
++        if (m_phase != Phase::connected || m_task.valid())
++            return;
++        if (launch(Action::level, [session = m_connection->get(), settings = m_settings] {
++                session->level_live_bed(settings);
++            }))
++            m_phase = Phase::leveling;
++    }
++
 +    void arm()
 +    {
 +        if (m_phase != Phase::connected || m_task.valid())
@@ -17515,7 +17525,8 @@ index 0000000000000000000000000000000000000000..8e1e408c839eb101e872d71bb4aba599
 +            m_phase = Phase::finishing;
 +            if (!m_task.valid())
 +                begin_finish();
-+        } else if (m_phase == Phase::arming || m_phase == Phase::warming || m_phase == Phase::connected || m_phase == Phase::connecting) {
++        } else if (m_phase == Phase::leveling || m_phase == Phase::arming || m_phase == Phase::warming ||
++                   m_phase == Phase::connected || m_phase == Phase::connecting) {
 +            emergency_stop();
 +        }
 +    }
@@ -17612,13 +17623,15 @@ index 0000000000000000000000000000000000000000..8e1e408c839eb101e872d71bb4aba599
 +        input.relative_view_x_mm = std::exchange(m_pointer_x, 0.0);
 +        input.relative_view_y_mm = std::exchange(m_pointer_y, 0.0);
 +        auto planner = m_planner;
-+        const auto step = planner.step(input, std::exchange(m_elapsed, 0.0));
++        auto step = planner.step(input, std::exchange(m_elapsed, 0.0));
 +        if (!step) {
 +            m_planner = std::move(planner);
 +            return;
 +        }
 +        const auto from = xyz(step->from);
 +        const auto to = xyz(step->to);
++        if (to[2] > from[2] && to[0] == from[0] && to[1] == from[1])
++            step->extrusion_mm = 0.0;
 +        const bool extrudes = step->extrusion_mm > 0;
 +        std::optional<ReferenceCheck> reference;
 +        if (m_reference) {
@@ -17677,7 +17690,7 @@ index 0000000000000000000000000000000000000000..8e1e408c839eb101e872d71bb4aba599
 +private:
 +    bool hot() const
 +    {
-+        return m_phase == Phase::arming || m_phase == Phase::placing || m_phase == Phase::warming ||
++        return m_phase == Phase::leveling || m_phase == Phase::arming || m_phase == Phase::placing || m_phase == Phase::warming ||
 +               m_phase == Phase::drawing || m_phase == Phase::finishing;
 +    }
 +
@@ -17784,6 +17797,10 @@ index 0000000000000000000000000000000000000000..8e1e408c839eb101e872d71bb4aba599
 +        case Action::connect:
 +            m_phase = Phase::connected;
 +            break;
++        case Action::level:
++            m_phase = Phase::connected;
++            m_message = _u8L("Bed leveling completed. The heaters are off. Arm when ready.");
++            break;
 +        case Action::arm:
 +            reset({m_home_result.x, m_home_result.y, m_home_result.z});
 +            m_phase = m_reference_park ? Phase::placing : Phase::drawing;
@@ -17868,6 +17885,7 @@ index 0000000000000000000000000000000000000000..8e1e408c839eb101e872d71bb4aba599
 +Controller::~Controller() = default;
 +void Controller::connect(const std::string& port) { m_impl->connect(port); }
 +void Controller::set_reference(std::shared_ptr<const ReferenceGeometry> geometry, bool physical) { m_impl->set_reference(std::move(geometry), physical); }
++void Controller::level_bed() { m_impl->level_bed(); }
 +void Controller::arm() { m_impl->arm(); }
 +void Controller::confirm_part_placed() { m_impl->confirm_part_placed(); }
 +void Controller::finish() { m_impl->finish(); }
@@ -17882,10 +17900,10 @@ index 0000000000000000000000000000000000000000..8e1e408c839eb101e872d71bb4aba599
 +} // namespace Slic3r::GUI::LayerDepotLiveDraw
 diff --git a/src/slic3r/GUI/LayerDepotLiveDrawController.hpp b/src/slic3r/GUI/LayerDepotLiveDrawController.hpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..6dda2d422d979c2ae4d6859a47fbe9334583b4b8
+index 0000000000000000000000000000000000000000..1c252fa7e978b6425bc51392fd6229badb39d9dd
 --- /dev/null
 +++ b/src/slic3r/GUI/LayerDepotLiveDrawController.hpp
-@@ -0,0 +1,72 @@
+@@ -0,0 +1,73 @@
 +#pragma once
 +
 +#include "LayerDepotLiveDrawMotion.hpp"
@@ -17914,7 +17932,7 @@ index 0000000000000000000000000000000000000000..6dda2d422d979c2ae4d6859a47fbe933
 +    std::string stock_head_source;
 +};
 +
-+enum class Phase { practice, connecting, connected, arming, placing, warming, drawing, finishing, stopping, finished, fault };
++enum class Phase { practice, connecting, connected, leveling, arming, placing, warming, drawing, finishing, stopping, finished, fault };
 +
 +struct Stroke {
 +    Vec3 from;
@@ -17941,6 +17959,7 @@ index 0000000000000000000000000000000000000000..6dda2d422d979c2ae4d6859a47fbe933
 +
 +    void connect(const std::string& port);
 +    void set_reference(std::shared_ptr<const ReferenceGeometry> geometry, bool physical);
++    void level_bed();
 +    void arm();
 +    void confirm_part_placed();
 +    void finish();
@@ -17960,10 +17979,10 @@ index 0000000000000000000000000000000000000000..6dda2d422d979c2ae4d6859a47fbe933
 +} // namespace Slic3r::GUI::LayerDepotLiveDraw
 diff --git a/src/slic3r/GUI/LayerDepotLiveDrawDialog.cpp b/src/slic3r/GUI/LayerDepotLiveDrawDialog.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..04c38b6dd512c36f863dc130686818db08251ba3
+index 0000000000000000000000000000000000000000..e5de28ca45651a36ee584d444013686d0f8576fc
 --- /dev/null
 +++ b/src/slic3r/GUI/LayerDepotLiveDrawDialog.cpp
-@@ -0,0 +1,1394 @@
+@@ -0,0 +1,1415 @@
 +#include "LayerDepotLiveDrawDialog.hpp"
 +
 +#include "GUI.hpp"
@@ -18434,7 +18453,7 @@ index 0000000000000000000000000000000000000000..04c38b6dd512c36f863dc130686818db
 +
 +bool can_stop(Phase phase)
 +{
-+    return phase == Phase::connecting || phase == Phase::connected || phase == Phase::arming ||
++    return phase == Phase::connecting || phase == Phase::connected || phase == Phase::leveling || phase == Phase::arming ||
 +           phase == Phase::placing || phase == Phase::warming || phase == Phase::drawing || phase == Phase::finishing;
 +}
 +
@@ -18449,6 +18468,7 @@ index 0000000000000000000000000000000000000000..04c38b6dd512c36f863dc130686818db
 +    case Phase::practice:   return _L("Practice · no printer motion");
 +    case Phase::connecting: return _L("Checking the USB printer…");
 +    case Phase::connected:  return _L("MINI+ connected · awaiting arm");
++    case Phase::leveling:   return _L("Heating, homing and leveling the bed…");
 +    case Phase::arming:     return _L("Heating and homing the printer…");
 +    case Phase::placing:    return _L("Printer parked · place the part");
 +    case Phase::warming:    return _L("Heating for live printing…");
@@ -18643,8 +18663,8 @@ index 0000000000000000000000000000000000000000..04c38b6dd512c36f863dc130686818db
 +        m_reference_label = new Label(this, Label::Body_12, _L("No reference loaded"), LB_AUTO_WRAP);
 +        m_reference_label->SetMinSize(FromDIP(wxSize(270, 26)));
 +        left->Add(m_reference_label, 0, wxEXPAND);
-+        m_use_physical = new wxCheckBox(this, wxID_ANY, _L("Use a physical part after homing"));
-+        m_use_physical->SetToolTip(_L("Start with an empty bed. Wait for the printer to finish homing and park before placing the part."));
++        m_use_physical = new wxCheckBox(this, wxID_ANY, _L("Use a physical part after parking"));
++        m_use_physical->SetToolTip(_L("Keep the bed empty during leveling and homing. Place the part only after the nozzle parks."));
 +        left->Add(m_use_physical, 0, wxBOTTOM, gap);
 +        m_use_physical->Show(m_profile.can_connect);
 +
@@ -18655,11 +18675,8 @@ index 0000000000000000000000000000000000000000..04c38b6dd512c36f863dc130686818db
 +        m_toolhead_status = new Label(this, Label::Body_12, wxEmptyString, LB_AUTO_WRAP);
 +        m_toolhead_status->SetMinSize(FromDIP(wxSize(265, 24)));
 +        left->Add(m_toolhead_status, 0, wxEXPAND);
-+        auto *inputs = new Label(this, Label::Body_12,
-+            _L("Move with the pointer, WASD or arrows. Hold R/F for depth and Q/E to adjust flow.\n"
-+               "Hold left click or Shift to draw. Press Space to enable or disable extrusion."),
-+            LB_AUTO_WRAP);
-+        left->Add(inputs, 0, wxEXPAND | wxTOP, gap);
++        m_inputs = new Label(this, Label::Body_12, input_help(), LB_AUTO_WRAP);
++        left->Add(m_inputs, 0, wxEXPAND | wxTOP, gap);
 +        body->Add(left, 1, wxEXPAND | wxRIGHT, margin);
 +
 +        auto *right = new wxBoxSizer(wxVERTICAL);
@@ -18682,10 +18699,13 @@ index 0000000000000000000000000000000000000000..04c38b6dd512c36f863dc130686818db
 +        connection->Add(m_refresh, 1, wxEXPAND | wxRIGHT, gap);
 +        connection->Add(m_connect, 1, wxEXPAND);
 +        right->Add(connection, 0, wxEXPAND | wxBOTTOM, gap);
++        m_level_bed = make_button(this, _L("Level bed"));
++        m_level_bed->SetToolTip(_L("Heat the empty bed, home and measure a bed mesh for this USB session."));
++        right->Add(m_level_bed, 0, wxEXPAND | wxBOTTOM, gap);
++        m_level_bed->Show(m_profile.can_connect);
 +        m_arm = make_button(this, _L("Arm live printing"), ButtonStyle::Confirm);
 +        right->Add(m_arm, 0, wxEXPAND | wxBOTTOM, gap);
-+        m_arm_tip = new Label(this, Label::Body_12,
-+            _L("Arming heats and homes the MINI+. Clear the bed before starting."), LB_AUTO_WRAP);
++        m_arm_tip = new Label(this, Label::Body_12, wxEmptyString, LB_AUTO_WRAP);
 +        m_arm_tip->SetMinSize(FromDIP(wxSize(248, 52)));
 +        right->Add(m_arm_tip, 0, wxEXPAND | wxBOTTOM, margin);
 +
@@ -18738,6 +18758,11 @@ index 0000000000000000000000000000000000000000..04c38b6dd512c36f863dc130686818db
 +        m_refresh->Bind(wxEVT_BUTTON, [this](wxCommandEvent &) { refresh_ports(); });
 +        m_ports_ui->Bind(wxEVT_CHOICE, [this](wxCommandEvent &) { update_controls(m_controller.snapshot()); });
 +        m_connect->Bind(wxEVT_BUTTON, [this](wxCommandEvent &) { connect(); });
++        m_level_bed->Bind(wxEVT_BUTTON, [this](wxCommandEvent &) {
++            clear_input();
++            m_controller.level_bed();
++            update_controls(m_controller.snapshot());
++        });
 +        m_arm->Bind(wxEVT_BUTTON, [this](wxCommandEvent &) {
 +            clear_input();
 +            if (m_controller.snapshot().phase == Phase::placing)
@@ -18988,7 +19013,8 @@ index 0000000000000000000000000000000000000000..04c38b6dd512c36f863dc130686818db
 +        }
 +
 +        m_close_requested = true;
-+        if (phase == Phase::connecting || phase == Phase::arming || phase == Phase::placing || phase == Phase::warming)
++        if (phase == Phase::connecting || phase == Phase::leveling || phase == Phase::arming ||
++            phase == Phase::placing || phase == Phase::warming)
 +            m_controller.emergency_stop();
 +        else if (phase == Phase::connected || phase == Phase::drawing)
 +            m_controller.finish();
@@ -19018,7 +19044,16 @@ index 0000000000000000000000000000000000000000..04c38b6dd512c36f863dc130686818db
 +        m_controller.set_view(view);
 +        m_surface->set_view(view);
 +        m_surface->SetFocus();
++        m_inputs->SetLabel(input_help());
 +        sync_button_styles();
++    }
++
++    wxString input_help() const
++    {
++        const wxString movement = m_view == View::top ?
++            _L("Pointer, WASD or arrows. R/F raises or lowers Z.") :
++            _L("Pointer, WASD or arrows. W/↑ raises Z. S/↓ lowers Z. R/F moves in depth.");
++        return movement + "\n" + _L("Hold left click or Shift to draw. Space toggles extrusion. Q/E adjusts flow.");
 +    }
 +
 +    void sync_button_styles()
@@ -19060,12 +19095,14 @@ index 0000000000000000000000000000000000000000..04c38b6dd512c36f863dc130686818db
 +        } else {
 +            m_coordinates->SetLabel(_L("X —   Y —   Z —"));
 +        }
-+        if (placing) {
++        if (phase == Phase::leveling) {
++            m_arm_tip->SetLabel(_L("Keep the bed empty and your hands clear while the MINI+ levels the bed."));
++        } else if (placing) {
 +            m_arm_tip->SetLabel(_L("The nozzle is parked and the bed may be warm. Match the guide, secure the part and move your hands away before confirming."));
 +        } else if (physical) {
-+            m_arm_tip->SetLabel(_L("Start with an empty bed. Place the part only after the printer homes and parks."));
++            m_arm_tip->SetLabel(_L("Keep the bed empty for leveling and homing. Wait for the nozzle to park before placing the part."));
 +        } else if (m_profile.can_connect) {
-+            m_arm_tip->SetLabel(_L("Arming heats and homes the MINI+. Clear the bed before starting."));
++            m_arm_tip->SetLabel(_L("Arming heats and homes the MINI+. To measure a bed mesh, clear the bed and select Level bed before arming."));
 +        } else {
 +            m_arm_tip->SetLabel(wxEmptyString);
 +        }
@@ -19093,6 +19130,7 @@ index 0000000000000000000000000000000000000000..04c38b6dd512c36f863dc130686818db
 +        m_ports_ui->Enable(m_profile.can_connect && open && !m_ports.empty() && !m_close_requested);
 +        m_refresh->Enable(m_profile.can_connect && open && !m_close_requested);
 +        m_connect->Enable(m_profile.can_connect && open && m_ports_ui->GetSelection() != wxNOT_FOUND && !m_close_requested);
++        m_level_bed->Enable(m_profile.can_connect && phase == Phase::connected && !m_close_requested);
 +        m_arm->SetLabel(placing ? _L("Confirm part placed") : _L("Arm live printing"));
 +        m_arm->Enable(m_profile.can_connect && (phase == Phase::connected || placing) && !m_close_requested);
 +        m_space->Enable(can_move(phase) && !m_close_requested);
@@ -19318,9 +19356,11 @@ index 0000000000000000000000000000000000000000..04c38b6dd512c36f863dc130686818db
 +    Label *m_reference_label = nullptr;
 +    Label *m_arm_tip = nullptr;
 +    Label *m_toolhead_status = nullptr;
++    Label *m_inputs = nullptr;
 +    std::string m_last_message;
 +    Button *m_refresh = nullptr;
 +    Button *m_connect = nullptr;
++    Button *m_level_bed = nullptr;
 +    Button *m_arm = nullptr;
 +    Button *m_space = nullptr;
 +    Button *m_stop = nullptr;
@@ -20534,20 +20574,17 @@ index 0000000000000000000000000000000000000000..440219db159a8f4b676ff737f1e0debe
 +} // namespace Slic3r::GUI::LayerDepotLiveDraw
 diff --git a/src/slic3r/GUI/LayerDepotLiveDrawSafety.cpp b/src/slic3r/GUI/LayerDepotLiveDrawSafety.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..f14c5665a5477a46710325604991207fbd7e63af
+index 0000000000000000000000000000000000000000..92e1f3d2e3b1204dc49faa911530a13de47d43a3
 --- /dev/null
 +++ b/src/slic3r/GUI/LayerDepotLiveDrawSafety.cpp
-@@ -0,0 +1,243 @@
+@@ -0,0 +1,185 @@
 +#include "LayerDepotLiveDrawSafety.hpp"
 +#include "LayerDepotLiveDrawReference.hpp"
 +
 +#include <algorithm>
-+#include <array>
 +#include <cmath>
 +#include <cstddef>
 +#include <stdexcept>
-+#include <unordered_set>
-+#include <vector>
 +
 +#ifndef L
 +#define L(s) s
@@ -20561,11 +20598,9 @@ index 0000000000000000000000000000000000000000..f14c5665a5477a46710325604991207f
 +constexpr double max_slope = 0.33;
 +constexpr double epsilon = 0.00001;
 +constexpr std::size_t max_deposits = 32'768;
-+constexpr std::size_t max_candidates = 4'096;
-+constexpr std::size_t max_references = 24'000;
 +constexpr std::size_t max_checks = 60'000;
 +
-+struct Band { double low; double high; double radius; };
++struct SupportRange { double low; double high; double radius; };
 +
 +bool in_range(double value, double low, double high)
 +{
@@ -20591,29 +20626,27 @@ index 0000000000000000000000000000000000000000..f14c5665a5477a46710325604991207f
 +}
 +
 +template <class Visit>
-+bool visit_cells(const DrawXYZ& from, const DrawXYZ& to, double radius, double z_below, double z_above, Visit visit)
++void visit_cells(const DrawXYZ& from, const DrawXYZ& to, Visit visit)
 +{
 +    const auto cell = [](double value) { return std::clamp(static_cast<int>(std::floor(value / 4.0)), 0, 255); };
-+    const int min_x = cell(std::min(from[0], to[0]) - radius), max_x = cell(std::max(from[0], to[0]) + radius);
-+    const int min_y = cell(std::min(from[1], to[1]) - radius), max_y = cell(std::max(from[1], to[1]) + radius);
-+    const int min_z = cell(std::min(from[2], to[2]) - z_below), max_z = cell(std::max(from[2], to[2]) + z_above);
++    const int min_x = cell(std::min(from[0], to[0])), max_x = cell(std::max(from[0], to[0]));
++    const int min_y = cell(std::min(from[1], to[1])), max_y = cell(std::max(from[1], to[1]));
++    const int min_z = cell(std::min(from[2], to[2])), max_z = cell(std::max(from[2], to[2]));
 +    for (int x = min_x; x <= max_x; ++x)
 +        for (int y = min_y; y <= max_y; ++y)
 +            for (int z = min_z; z <= max_z; ++z)
-+                if (!visit((x * 256 + y) * 256 + z)) return false;
-+    return true;
++                if (!visit((x * 256 + y) * 256 + z)) return;
 +}
 +
 +// Find the closest XY point on the portion of an old bead whose surface is in
 +// the requested Z interval. Clip the same parameter for both axes and height.
 +bool near_bead(const DrawXYZ& point, const DrawXYZ& a, const DrawXYZ& b,
-+               Band area, double end_t = 1.0)
++               SupportRange area)
 +{
-+    if (end_t < 0.0) return false;
 +    const auto step = difference(b, a);
 +    const auto offset = difference(a, point);
 +    double min_t = 0.0;
-+    double max_t = end_t;
++    double max_t = 1.0;
 +    if (std::abs(step[2]) <= epsilon) {
 +        if (offset[2] < area.low || offset[2] > area.high) return false;
 +    } else {
@@ -20644,125 +20677,74 @@ index 0000000000000000000000000000000000000000..f14c5665a5477a46710325604991207f
 +
 +SafetyResult Safety::check(const DrawXYZ& from, const DrawXYZ& to, bool extrudes, const ReferenceCheck* reference) const
 +{
-+    if (!m_history_valid || (extrudes && m_deposits.size() >= max_deposits)) return {SafetyError::budget};
 +    if (!inside(from, m_limits) || !inside(to, m_limits)) return {SafetyError::out_of_bounds};
++    if (reference && !*reference) return {reference->error};
 +    const auto step = difference(to, from);
 +    const double length_xy = std::hypot(step[0], step[1]);
 +    const double length = std::hypot(length_xy, step[2]);
 +    if (length <= epsilon) return {extrudes ? SafetyError::stationary : SafetyError::none};
 +    if (length > max_move) return {SafetyError::too_long};
-+    if (extrudes && std::abs(step[2]) > max_slope * length_xy) return {SafetyError::too_steep};
++    if (!extrudes) return {};
++    if (std::abs(step[2]) > max_slope * length_xy) return {SafetyError::too_steep};
 +
 +    const double height = m_limits.layer_height;
 +    const double width = m_limits.line_width;
-+    const double tip_radius = 0.45 + width / 2.0 + 0.10;
-+    const std::array<Band, 6> bands{{
-+        {-height * 0.5, 0.12, width * 0.68}, // Crossing or overfilling an older bead.
-+        {extrudes ? height * 0.5 : -0.035, 0.65, tip_radius},
-+        {0.65, 1.4, 1.25 + width / 2.0 + 0.10},
-+        {1.4, 2.6, 2.0 + width / 2.0 + 0.10},
-+        {2.6, 5.5, 4.1 + width / 2.0 + 0.10},
-+        {5.5, 20.0, 14.0 + width / 2.0 + 0.10}
-+    }};
++    const double bed_support_z = m_limits.first_layer_z + std::min(0.035, height * 0.18);
++    if (std::max(from[2], to[2]) <= bed_support_z || (reference && reference->supports_extrusion)) return {};
 +
-+    std::vector<const Deposit*> candidates;
-+    if (!m_deposits.empty()) {
-+        std::unordered_set<std::size_t> visited;
-+        std::size_t references = 0;
-+        const auto add_candidates = [&](int key) {
-+            const auto cell = m_grid.find(key);
-+            if (cell == m_grid.end()) return true;
-+            for (const std::size_t index : cell->second) {
-+                if (++references > max_references) return false;
-+                if (visited.insert(index).second) candidates.push_back(&m_deposits[index]);
-+                if (candidates.size() > max_candidates) return false;
-+            }
-+            return true;
-+        };
-+        const bool within_budget = visit_cells(from, to, bands.back().radius + 0.1, height * 1.2 + 0.1,
-+                                               bands.back().high + height + 0.1, add_candidates) &&
-+            (!m_limits.mini_probe || visit_cells({from[0] - 29, from[1] - 3, from[2]}, {to[0] - 29, to[1] - 3, to[2]},
-+                                                5.5 + width, 0.1, 36 + height, add_candidates));
-+        if (!within_budget) return {SafetyError::budget};
-+    }
-+
-+    const Deposit* tail = m_deposits.empty() ? nullptr : &m_deposits.back();
-+    const double tail_arc = tail ? tail->arc + tail->length : 0.0;
-+    bool continues = tail && distance(from, tail->to) <= 0.001 && (extrudes || step[2] >= -epsilon);
-+    if (continues) {
-+        const auto trailing = difference(tail->to, tail->from);
-+        const double projection = trailing[0] * step[0] + trailing[1] * step[1];
-+        continues = projection >= -0.65 * std::hypot(trailing[0], trailing[1]) * length_xy;
-+    }
-+
-+    // Expand the swept toolhead and shrink the support envelope by half the
-+    // sampling step. Each sample then accounts for the whole interval around it.
++    // Shrink the support envelope by half the sampling step so each sample
++    // accounts for the whole interval around it.
 +    const auto steps = static_cast<std::size_t>(std::ceil(length / std::min(0.085, width * 0.2)));
 +    const double half_step = 0.5 / steps;
 +    const double pad_xy = length_xy / (2.0 * steps);
 +    const double pad_z = std::abs(step[2]) / (2.0 * steps);
-+    const double pad_arc = length / (2.0 * steps);
-+    const double bed_support_z = m_limits.first_layer_z + std::min(0.035, height * 0.18);
-+    const Band support{-height * 1.15 + pad_z, -height * 0.55 - pad_z, width * 0.48 - pad_xy};
++    const SupportRange support{-height * 1.15 + pad_z, -height * 0.55 - pad_z, width * 0.48 - pad_xy};
 +    std::size_t checks = 0;
 +    for (std::size_t sample = 0; sample <= steps; ++sample) {
 +        const double t = static_cast<double>(sample) / steps;
 +        const DrawXYZ point{from[0] + t * step[0], from[1] + t * step[1], from[2] + t * step[2]};
-+        bool supported = !extrudes || point[2] + pad_z <= bed_support_z ||
-+            (reference && reference->supports_between(std::max(0.0, t - half_step), std::min(1.0, t + half_step)));
-+        for (const Deposit* bead : candidates) {
-+            if (++checks > max_checks) return {SafetyError::budget};
-+            if (!supported && near_bead(point, bead->from, bead->to, support)) supported = true;
++        if (point[2] + pad_z <= bed_support_z ||
++            (reference && reference->supports_between(std::max(0.0, t - half_step), std::min(1.0, t + half_step)))) continue;
 +
-+            // Stock MINI+ Buddy firmware locates the bed probe 29 mm left and 3 mm behind the nozzle.
-+            if (m_limits.mini_probe && near_bead({point[0] - 29, point[1] - 3, point[2]}, bead->from, bead->to,
-+                                               {0.35 - pad_z, 36.0 + height + pad_z, 5.5 + width / 2.0 + pad_xy}))
-+                return {SafetyError::collision};
-+
-+            const bool shares_tail = continues && bead->chain == tail->chain;
-+            for (std::size_t i = extrudes ? 0 : 1; i < bands.size(); ++i) {
-+                Band band = bands[i];
-+                band.low -= pad_z;
-+                band.high += height + pad_z;
-+                band.radius += pad_xy;
-+                const double grace = i == 0 ? width * 1.5 : (i == 1 ? tip_radius * 1.3 : width * 1.5);
-+                const double last_t = shares_tail ?
-+                    std::min(1.0, (tail_arc + t * length + pad_arc - grace - bead->arc) / bead->length) : 1.0;
-+                if (near_bead(point, bead->from, bead->to, band, last_t)) return {SafetyError::collision};
++        bool supported = false;
++        const DrawXYZ low{point[0] - support.radius, point[1] - support.radius, point[2] + support.low};
++        const DrawXYZ high{point[0] + support.radius, point[1] + support.radius, point[2] + support.high};
++        visit_cells(low, high, [&](int key) {
++            const auto cell = m_grid.find(key);
++            if (cell == m_grid.end()) return true;
++            for (const auto index : cell->second) {
++                if (++checks > max_checks) return false;
++                const auto& bead = m_deposits[index];
++                if (near_bead(point, bead.from, bead.to, support)) {
++                    supported = true;
++                    return false;
++                }
 +            }
-+        }
-+        if (!supported) return {SafetyError::unsupported};
++            return true;
++        });
++        if (!supported) return {checks > max_checks ? SafetyError::budget : SafetyError::unsupported};
 +    }
 +    return {};
 +}
 +
 +void Safety::record_deposition(const DrawXYZ& from, const DrawXYZ& to)
 +{
-+    if (!m_history_valid) return;
++    if (m_deposits.size() >= max_deposits || !inside(from, m_limits) || !inside(to, m_limits)) return;
 +    const double length = distance(from, to);
-+    if (!inside(from, m_limits) || !inside(to, m_limits) || length <= epsilon || length > max_move || m_deposits.size() >= max_deposits) {
-+        m_history_valid = false;
-+        return;
-+    }
++    if (length <= epsilon || length > max_move) return;
 +
 +    const auto index = m_deposits.size();
-+    const bool continues = index > 0 && distance(from, m_deposits.back().to) <= 0.001;
-+    const auto chain = continues ? m_deposits.back().chain : index;
-+    const double arc = continues ? m_deposits.back().arc + m_deposits.back().length : 0.0;
-+    m_history_valid = false;
-+    m_deposits.push_back({from, to, length, arc, chain});
-+    visit_cells(from, to, 0.0, 0.0, 0.0, [&](int key) {
++    m_deposits.push_back({from, to});
++    visit_cells(from, to, [&](int key) {
 +        m_grid[key].push_back(index);
 +        return true;
 +    });
-+    m_history_valid = true;
 +}
 +
 +void Safety::reset()
 +{
 +    m_deposits.clear();
 +    m_grid.clear();
-+    m_history_valid = true;
 +}
 +
 +const char* safety_message(SafetyError error)
@@ -20774,8 +20756,8 @@ index 0000000000000000000000000000000000000000..f14c5665a5477a46710325604991207f
 +    case SafetyError::too_long: return L("This move exceeds the Live Draw distance limit.");
 +    case SafetyError::too_steep: return L("Use a shallower slope while extruding.");
 +    case SafetyError::unsupported: return L("Lower the nozzle or draw over an existing line to support the extrusion.");
-+    case SafetyError::collision: return L("This move may hit previously drawn material. Lift or move away from the line.");
-+    case SafetyError::budget: return L("The Live Draw clearance check reached its limit. End the session and clear the sheet before starting again.");
++    case SafetyError::collision: return L("This move may hit the physical reference part.");
++    case SafetyError::budget: return L("Live Draw could not verify this move within its geometry limits.");
 +    }
 +    return "";
 +}
@@ -20783,10 +20765,10 @@ index 0000000000000000000000000000000000000000..f14c5665a5477a46710325604991207f
 +} // namespace Slic3r::GUI::LayerDepotLiveDraw
 diff --git a/src/slic3r/GUI/LayerDepotLiveDrawSafety.hpp b/src/slic3r/GUI/LayerDepotLiveDrawSafety.hpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..49dd2f16abaf4b400430ad2cb7201d17844e46e7
+index 0000000000000000000000000000000000000000..cca714ed608da7fb644539eb5fe8bd22bddf75f9
 --- /dev/null
 +++ b/src/slic3r/GUI/LayerDepotLiveDrawSafety.hpp
-@@ -0,0 +1,59 @@
+@@ -0,0 +1,54 @@
 +#pragma once
 +
 +#include <array>
@@ -20805,7 +20787,6 @@ index 0000000000000000000000000000000000000000..49dd2f16abaf4b400430ad2cb7201d17
 +    double max_z = 40.0;
 +    double bed_width = 180.0;
 +    double bed_depth = 180.0;
-+    bool mini_probe = true;
 +};
 +
 +enum class SafetyError { none, out_of_bounds, stationary, too_long, too_steep, unsupported, collision, budget };
@@ -20818,9 +20799,9 @@ index 0000000000000000000000000000000000000000..49dd2f16abaf4b400430ad2cb7201d17
 +const char* safety_message(SafetyError error);
 +struct ReferenceCheck;
 +
-+// Models the stock MINI+ nozzle and carriage against this session's deposited beads.
-+// Use the exact transmitted coordinates, and record only completed extrusion moves.
-+// The caller owns homing, temperature, flow limits and keeping the starting bed clear.
++// Checks motion bounds and extrusion support. Completed strokes can support
++// new extrusion, including when the path also crosses an earlier stroke.
++// Imported physical geometry is checked separately by ReferenceMesh.
 +class Safety {
 +public:
 +    explicit Safety(SafetyLimits limits = {});
@@ -20834,24 +20815,20 @@ index 0000000000000000000000000000000000000000..49dd2f16abaf4b400430ad2cb7201d17
 +    struct Deposit {
 +        DrawXYZ from;
 +        DrawXYZ to;
-+        double length;
-+        double arc;
-+        std::size_t chain;
 +    };
 +
 +    SafetyLimits m_limits;
 +    std::vector<Deposit> m_deposits;
 +    std::unordered_map<int, std::vector<std::size_t>> m_grid;
-+    bool m_history_valid = true;
 +};
 +
 +} // namespace Slic3r::GUI::LayerDepotLiveDraw
 diff --git a/src/slic3r/GUI/LayerDepotMiniSerial.cpp b/src/slic3r/GUI/LayerDepotMiniSerial.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..5fc2fc0108e5ad98547528214f2a452a2337f170
+index 0000000000000000000000000000000000000000..d8494efadf720d83e9c7ba78bb5e93aa4e4e42bd
 --- /dev/null
 +++ b/src/slic3r/GUI/LayerDepotMiniSerial.cpp
-@@ -0,0 +1,1129 @@
+@@ -0,0 +1,1192 @@
 +#include "LayerDepotMiniSerial.hpp"
 +
 +#ifdef SLIC3R_CURRENTLY_COMPILING_GUI_MODULE
@@ -21083,7 +21060,7 @@ index 0000000000000000000000000000000000000000..5fc2fc0108e5ad98547528214f2a452a
 +    return result;
 +}
 +
-+enum class Reply { ordinary, firmware, numbered, input_shaper, position, nozzle_temperature };
++enum class Reply { ordinary, firmware, numbered, input_shaper, position, nozzle_temperature, leveling };
 +
 +struct NozzleTemperature { double actual; double target; };
 +
@@ -21093,6 +21070,7 @@ index 0000000000000000000000000000000000000000..5fc2fc0108e5ad98547528214f2a452a
 +    bool input_shaper = false;
 +    std::optional<LivePoint> position;
 +    std::optional<NozzleTemperature> nozzle_temperature;
++    std::optional<bool> leveling_enabled;
 +};
 +
 +bool live_range(double value, double minimum, double maximum)
@@ -21202,6 +21180,7 @@ index 0000000000000000000000000000000000000000..5fc2fc0108e5ad98547528214f2a452a
 +    {
 +        auto operation = begin_operation();
 +        if (m_live) throw std::runtime_error(_u8L("Finish the current Live Draw session first."));
++        m_leveled_bed_temperature.reset();
 +        try {
 +            auto result = exchange("M115", {}, handshake_timeout, Reply::firmware);
 +            if (!std::regex_search(result.identity, mini_id))
@@ -21226,6 +21205,7 @@ index 0000000000000000000000000000000000000000..5fc2fc0108e5ad98547528214f2a452a
 +        if (!input.seekg(0)) throw std::runtime_error(_u8L("Could not reopen the G-code file."));
 +        if (job.input_shaper) verify_input_shaper();
 +
++        m_leveled_bed_temperature.reset();
 +        m_printing = true;
 +        try {
 +            const auto reset = make_frame("M110 N0", 0, 0);
@@ -21248,13 +21228,32 @@ index 0000000000000000000000000000000000000000..5fc2fc0108e5ad98547528214f2a452a
 +        set_paused(false);
 +    }
 +
++    void level_live_bed(const LiveSettings &settings)
++    {
++        auto operation = begin_operation();
++        check_live_ready(settings);
++        m_leveled_bed_temperature.reset();
++        m_live.emplace(LiveState{settings, {}});
++        m_printing = true;
++        try {
++            home_live(settings);
++            live_command("G29");
++            live_command("M400");
++            verify_live_leveling("M420", true);
++            shut_down_live_outputs();
++            check_open();
++            clear_live();
++            m_leveled_bed_temperature = settings.bed_temperature;
++        } catch (...) {
++            abort_live();
++            throw;
++        }
++    }
++
 +    LivePoint begin_live(const LiveSettings &settings)
 +    {
 +        auto operation = begin_operation();
-+        check_open();
-+        if (m_live) throw std::runtime_error(_u8L("Finish the current Live Draw session first."));
-+        if (m_identity.empty()) throw std::runtime_error(_u8L("Identify a Prusa MINI+ over USB before arming Live Draw."));
-+        check_live_settings(settings);
++        check_live_ready(settings);
 +        LivePoint start{90.0, 90.0, live_xyz_coordinate(settings.layer_height)};
 +        if (settings.placement_park) {
 +            const auto &park = *settings.placement_park;
@@ -21266,25 +21265,25 @@ index 0000000000000000000000000000000000000000..5fc2fc0108e5ad98547528214f2a452a
 +        }
 +        const int z_feed = static_cast<int>(std::floor(settings.max_z_speed * 60.0));
 +        const int xy_feed = static_cast<int>(std::floor(settings.travel_speed * 60.0));
++        const bool use_mesh = m_leveled_bed_temperature == settings.bed_temperature;
++        m_leveled_bed_temperature.reset();
 +        m_live.emplace(LiveState{settings, start, settings.placement_park.has_value()});
 +        m_printing = true;
 +        try {
-+            const auto reset = make_frame("M110 N0", 0, 0);
-+            exchange(reset.wire, reset.number, command_timeout);
-+            const auto bed = std::to_string(settings.bed_temperature);
-+            for (const auto &command : std::array<std::string, 12>{
-+                "G21", "G90", "M83", "M107", "M220 S100", "M221 S100",
-+                "M104 S170", "M140 S" + bed, "G28", "M109 R170", "M190 S" + bed, "G29"}) {
-+                live_command(command);
-+            }
++            home_live(settings);
++            // On the MINI, G28 disables the leveling transform but preserves
++            // the RAM mesh. Reuse only a mesh made here for these bed settings.
++            verify_live_leveling(use_mesh ? "M420 S1" : "M420 S0", use_mesh);
 +            if (settings.placement_park) {
-+                const auto meshed = exchange("M114", {}, handshake_timeout, Reply::position).position;
-+                if (!meshed || !live_range(meshed->z, 0.0, 40.0))
-+                    throw std::runtime_error(_u8L("The printer did not confirm a usable position after bed leveling."));
++                const auto homed = exchange("M114", {}, handshake_timeout, Reply::position).position;
++                // Enabling the mesh can put the homed logical Z slightly
++                // below zero while leaving the physical head in place.
++                if (!homed || !live_range(homed->z, -2.0, 40.0))
++                    throw std::runtime_error(_u8L("The printer did not confirm a usable position before parking."));
 +                const auto park_z = "G1 Z" + live_decimal(start.z) + " F" + std::to_string(z_feed);
-+                if (meshed->z <= start.z) live_command(park_z);
++                if (homed->z <= start.z) live_command(park_z);
 +                live_command("G1 X" + live_decimal(start.x) + " Y" + live_decimal(start.y) + " F" + std::to_string(xy_feed));
-+                if (meshed->z > start.z) live_command(park_z);
++                if (homed->z > start.z) live_command(park_z);
 +            } else {
 +                live_command("M109 R" + std::to_string(settings.nozzle_temperature));
 +                live_command("G92 E0");
@@ -21436,7 +21435,7 @@ index 0000000000000000000000000000000000000000..5fc2fc0108e5ad98547528214f2a452a
 +                }
 +            }
 +            live_command("M400");
-+            for (const char *command : {"M104 S0", "M140 S0", "M107", "M84"}) live_command(command);
++            shut_down_live_outputs();
 +        } catch (...) {
 +            abort_live();
 +            throw;
@@ -21467,6 +21466,37 @@ index 0000000000000000000000000000000000000000..5fc2fc0108e5ad98547528214f2a452a
 +    }
 +
 +private:
++    void check_live_ready(const LiveSettings &settings) const
++    {
++        check_open();
++        if (m_live) throw std::runtime_error(_u8L("Finish the current Live Draw session first."));
++        if (m_identity.empty()) throw std::runtime_error(_u8L("Identify a Prusa MINI+ over USB before arming or leveling for Live Draw."));
++        check_live_settings(settings);
++    }
++
++    void home_live(const LiveSettings &settings)
++    {
++        const auto reset = make_frame("M110 N0", 0, 0);
++        exchange(reset.wire, reset.number, command_timeout);
++        const auto bed = std::to_string(settings.bed_temperature);
++        for (const auto &command : std::array<std::string, 11>{
++            "G21", "G90", "M83", "M107", "M220 S100", "M221 S100",
++            "M104 S170", "M140 S" + bed, "G28", "M109 R170", "M190 S" + bed})
++            live_command(command);
++    }
++
++    void verify_live_leveling(const char *command, bool enabled)
++    {
++        const auto result = live_command(command, {}, Reply::leveling);
++        if (result.leveling_enabled != enabled)
++            throw std::runtime_error(_u8L("The printer did not confirm the Live Draw bed leveling mode."));
++    }
++
++    void shut_down_live_outputs()
++    {
++        for (const char *command : {"M104 S0", "M140 S0", "M107", "M84"}) live_command(command);
++    }
++
 +    LiveState &active_live()
 +    {
 +        check_open();
@@ -21519,11 +21549,12 @@ index 0000000000000000000000000000000000000000..5fc2fc0108e5ad98547528214f2a452a
 +        throw std::runtime_error(_u8L("Live Draw lost its USB activity window. Clear the bed and arm it again before moving."));
 +    }
 +
-+    void live_command(std::string command, std::optional<std::chrono::milliseconds> timeout = {})
++    Response live_command(std::string command, std::optional<std::chrono::milliseconds> timeout = {}, Reply reply = Reply::numbered)
 +    {
 +        auto &live = active_live();
-+        send_numbered(make_frame(std::move(command), live.next_number, 0), timeout);
++        auto result = send_numbered(make_frame(std::move(command), live.next_number, 0), timeout, reply);
 +        ++live.next_number;
++        return result;
 +    }
 +
 +    bool live_retract()
@@ -21668,7 +21699,7 @@ index 0000000000000000000000000000000000000000..5fc2fc0108e5ad98547528214f2a452a
 +        auto expiry = Clock::now() + timeout;
 +        Response result;
 +        bool rejected = false;
-+        const bool can_resend = reply == Reply::numbered;
++        const bool can_resend = reply == Reply::numbered || reply == Reply::leveling;
 +        for (;;) {
 +            auto line = read_line(m_paused ? Clock::now() + read_poll : expiry);
 +            if (!line) {
@@ -21682,6 +21713,12 @@ index 0000000000000000000000000000000000000000..5fc2fc0108e5ad98547528214f2a452a
 +            if (reply == Reply::firmware && std::regex_search(*line, firmware_id)) result.identity = *line;
 +            if (reply == Reply::position) {
 +                if (const auto position = reported_position(*line)) result.position = position;
++            }
++            if (reply == Reply::leveling) {
++                std::string_view report(*line);
++                if (starts_with(report, "echo:")) report = trim(report.substr(5));
++                if (report == "Bed Leveling ON") result.leveling_enabled = true;
++                else if (report == "Bed Leveling OFF") result.leveling_enabled = false;
 +            }
 +            if (reply == Reply::input_shaper) {
 +                if (std::regex_search(*line, unknown_command)) {
@@ -21709,13 +21746,14 @@ index 0000000000000000000000000000000000000000..5fc2fc0108e5ad98547528214f2a452a
 +        }
 +    }
 +
-+    void send_numbered(const Frame &frame, std::optional<std::chrono::milliseconds> timeout_override = {})
++    Response send_numbered(const Frame &frame, std::optional<std::chrono::milliseconds> timeout_override = {},
++                           Reply reply = Reply::numbered)
 +    {
 +        const auto timeout = timeout_override.value_or(std::regex_search(frame.command, long_command) ? motion_timeout : command_timeout);
-+        for (unsigned retry = 0; retry <= max_resends; ++retry) {
++        for (unsigned retry = 0;; ++retry) {
 +            await_resume();
-+            const auto result = exchange(frame.wire, frame.number, timeout, Reply::numbered);
-+            if (!result.resend) return;
++            auto result = exchange(frame.wire, frame.number, timeout, reply);
++            if (!result.resend) return result;
 +            if (*result.resend != frame.number)
 +                throw std::runtime_error(_u8L("The printer requested a different line. Streaming stopped to avoid replaying moves."));
 +            if (retry == max_resends)
@@ -21735,6 +21773,7 @@ index 0000000000000000000000000000000000000000..5fc2fc0108e5ad98547528214f2a452a
 +    std::atomic<bool> m_stopping = false;
 +    std::string m_identity;
 +    std::optional<LiveState> m_live;
++    std::optional<int> m_leveled_bed_temperature;
 +    bool m_printing = false;
 +    bool m_paused = false;
 +    std::array<char, 512> m_input{};
@@ -21756,6 +21795,7 @@ index 0000000000000000000000000000000000000000..5fc2fc0108e5ad98547528214f2a452a
 +
 +std::string Session::identify() { return m_impl->identify(); }
 +void Session::print(const std::filesystem::path &path) { m_impl->print(path); }
++void Session::level_live_bed(const LiveSettings &settings) { m_impl->level_live_bed(settings); }
 +LivePoint Session::begin_live(const LiveSettings &settings) { return m_impl->begin_live(settings); }
 +void Session::confirm_live_part() { m_impl->confirm_live_part(); }
 +void Session::live_move(const LivePoint &to, double feed_mm_min, double extrusion_mm) { m_impl->live_move(to, feed_mm_min, extrusion_mm); }
@@ -21983,10 +22023,10 @@ index 0000000000000000000000000000000000000000..5fc2fc0108e5ad98547528214f2a452a
 +} // namespace Slic3r::GUI::LayerDepotMini
 diff --git a/src/slic3r/GUI/LayerDepotMiniSerial.hpp b/src/slic3r/GUI/LayerDepotMiniSerial.hpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..640a413f2b372b9f7667c1e14c6418f82ca160e4
+index 0000000000000000000000000000000000000000..9591bb47d01d30dffaa615ee8b9aee414bf3246b
 --- /dev/null
 +++ b/src/slic3r/GUI/LayerDepotMiniSerial.hpp
-@@ -0,0 +1,93 @@
+@@ -0,0 +1,96 @@
 +#pragma once
 +
 +#include <chrono>
@@ -22064,6 +22104,9 @@ index 0000000000000000000000000000000000000000..640a413f2b372b9f7667c1e14c6418f8
 +    // Live drawing runs on the USB worker after identify(). Each movement
 +    // returns only once its motion has drained. Emergency stop can interrupt
 +    // arming and movement from a second worker.
++    // Leveling is optional and needs a clear bed. Arming homes again and can
++    // restore a mesh made on this connection at the same bed temperature.
++    void level_live_bed(const LiveSettings &settings = {});
 +    LivePoint begin_live(const LiveSettings &settings = {});
 +    void confirm_live_part();
 +    void live_move(const LivePoint &to, double feed_mm_min, double extrusion_mm);

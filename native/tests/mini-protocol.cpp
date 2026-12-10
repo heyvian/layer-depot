@@ -49,6 +49,9 @@ struct Fake : Transport {
     {
         if (line == "M115") reply(mini + "\r\nCap:EMERGENCY_PARSER:0\r\nok\n");
         else if (line == "M114") reply("X:90.00 Y:90.00 Z:0.20 E:0.00 Count X:900 Y:900 Z:80\r\nok\n");
+        else if (line.find(" M420 S0*") != std::string::npos) reply("echo:Bed Leveling OFF\r\nok\n");
+        else if (line.find(" M420 S1*") != std::string::npos || line.find(" M420*") != std::string::npos)
+            reply("echo: Bed Leveling ON\r\necho:Fade Height OFF\r\nok\n");
         else reply("ok\n");
     }
 
@@ -275,10 +278,13 @@ int main(int argc, char **argv)
         assert(failure([&] { printer.begin_live(); }).find("Identify") != std::string::npos);
         assert(fake->sent.empty());
         printer.identify();
+        assert(fake->sent == std::vector<std::string>{"M115"});
         const auto start = printer.begin_live();
         assert(start.x == 90 && start.y == 90 && start.z == 0.2);
         assert(fake->sent.back() == "M114");
         assert(fake->sent[fake->sent.size() - 2].find(" M400*") != std::string::npos);
+        assert(std::none_of(fake->sent.cbegin(), fake->sent.cend(), [](const auto &line) { return line.find(" G29*") != std::string::npos; }));
+        assert(std::any_of(fake->sent.cbegin(), fake->sent.cend(), [](const auto &line) { return line.find(" M420 S0*") != std::string::npos; }));
         assert(failure([&] { printer.print(job); }).find("Finish the current Live Draw") != std::string::npos);
         const auto before_move = fake->sent.size();
         assert(failure([&] { printer.live_move({92, 90, .2}, 600, 0.0); }).find("too long") != std::string::npos);
@@ -317,6 +323,61 @@ int main(int argc, char **argv)
         printer.print(job);
     }
 
+    std::cerr << "optional bed leveling probes once and reuses only a matching mesh\n";
+    for (const bool matching_temperature : {true, false}) {
+        auto port = std::make_unique<Fake>();
+        auto *fake = port.get();
+        fake->answer = [](Fake &self, const auto &line) { self.ack(line); };
+        Session printer(std::move(port));
+        assert(failure([&] { printer.level_live_bed(); }).find("Identify") != std::string::npos);
+        assert(fake->sent.empty());
+        printer.identify();
+        printer.level_live_bed();
+        const auto leveled = fake->sent.size();
+        const auto find = [&](std::string_view command, std::size_t from = 0) {
+            return std::find_if(fake->sent.cbegin() + from, fake->sent.cend(), [&](const std::string &line) {
+                return line.find(command) != std::string::npos;
+            });
+        };
+        assert(find(" G28*") < find(" M190 S60*") && find(" M190 S60*") < find(" G29*"));
+        assert(find(" G29*") < find(" M400*") && find(" M400*") < find(" M420*"));
+        assert(find(" M420*") < find(" M104 S0*") && find(" M104 S0*") < find(" M140 S0*"));
+        assert(fake->sent.back().find(" M84*") != std::string::npos);
+        assert(find(" G1 ") == fake->sent.end() && find(" M109 R215*") == fake->sent.end());
+        assert(failure([&] { printer.live_move({90.6, 90, .2}, 480, 0); }).find("Arm") != std::string::npos);
+        assert(fake->sent.size() == leveled);
+
+        LiveSettings settings;
+        settings.bed_temperature = matching_temperature ? 60 : 65;
+        printer.begin_live(settings);
+        const auto mesh_command = matching_temperature ? " M420 S1*" : " M420 S0*";
+        assert(find(" G28*", leveled) < find(mesh_command, leveled));
+        assert(find(mesh_command, leveled) < find(" G1 ", leveled));
+        assert(find(" G29*", leveled) == fake->sent.end());
+        printer.finish_live();
+    }
+
+    std::cerr << "live drawing fails closed if the printer will not confirm mesh state\n";
+    for (const bool fail_while_arming : {false, true}) {
+        auto port = std::make_unique<Fake>();
+        auto *fake = port.get();
+        fake->answer = [fail_while_arming](Fake &self, const auto &line) {
+            if (line.find(fail_while_arming ? " M420 S1*" : " M420*") != std::string::npos)
+                self.reply("echo:Bed Leveling OFF\nok\n");
+            else if (line != "M112") self.ack(line);
+        };
+        Session printer(std::move(port));
+        printer.identify();
+        if (fail_while_arming) printer.level_live_bed();
+        const auto error = failure([&] {
+            if (fail_while_arming) printer.begin_live();
+            else printer.level_live_bed();
+        });
+        assert(error.find("did not confirm the Live Draw bed leveling mode") != std::string::npos);
+        assert(fake->dead && fake->sent.back() == "M112");
+        assert(std::none_of(fake->sent.cbegin(), fake->sent.cend(), [](const auto &line) { return line.find(" G1 ") != std::string::npos; }));
+    }
+
     std::cerr << "live drawing refuses an unconfirmed arming location\n";
     {
         auto port = std::make_unique<Fake>();
@@ -339,7 +400,8 @@ int main(int argc, char **argv)
         unsigned temperatures = 0;
         fake->answer = [&](Fake &self, const auto &line) {
             if (line == "M114") {
-                if (++positions == 1) self.reply("X:145.00 Y:11.00 Z:4.00 E:0.00\nok\n");
+                if (++positions == 1) self.reply(confirm ? "X:145.00 Y:11.00 Z:-0.15 E:0.00\nok\n"
+                                                         : "X:145.00 Y:11.00 Z:4.00 E:0.00\nok\n");
                 else self.reply("X:24.13 Y:45.00 Z:25.00 E:0.00 Count X:24 Y:45 Z:25\nok\n");
             } else if (line == "M105") {
                 const std::array<const char *, 3> responses{
@@ -359,15 +421,19 @@ int main(int argc, char **argv)
         assert(failure([&] { printer.begin_live(settings); }).find("placement park") != std::string::npos);
         assert(fake->sent.size() == 1);
         settings.placement_park->z = 25.0;
+        if (confirm) printer.level_live_bed(settings);
+        const auto before_arm = fake->sent.size();
         const auto parked = printer.begin_live(settings);
         assert(parked.x == 24.126 && parked.y == 45.0 && parked.z == 25.0);
         assert(positions == 2 && temperatures == 2 && fake->sent.back() == "M114");
         const auto find = [&](std::string_view command) {
-            return std::find_if(fake->sent.cbegin(), fake->sent.cend(), [&](const std::string &line) {
+            return std::find_if(fake->sent.cbegin() + before_arm, fake->sent.cend(), [&](const std::string &line) {
                 return line.find(command) != std::string::npos;
             });
         };
-        assert(find(" G29*") < find(" G1 Z25.000 F120*"));
+        assert(find(" G29*") == fake->sent.end());
+        const auto mesh_command = confirm ? " M420 S1*" : " M420 S0*";
+        assert(find(" G28*") < find(mesh_command) && find(mesh_command) < find(" G1 Z25.000 F120*"));
         assert(find(" G1 Z25.000 F120*") < find(" G1 X24.126 Y45.000 F720*"));
         assert(find(" G1 X24.126 Y45.000 F720*") < find(" M400*"));
         assert(find(" M400*") < find(" M104 S0*") && find(" M104 S0*") < find("M105"));
@@ -443,6 +509,25 @@ int main(int argc, char **argv)
         assert(arming.get().find("Emergency stop requested") != std::string::npos);
         assert(fake->dead && fake->sent.back() == "M112");
         assert(fake->sent[fake->sent.size() - 2].find(" M109 R170*") != std::string::npos);
+    }
+    std::cerr << "emergency stop interrupts optional bed leveling\n";
+    {
+        auto port = std::make_unique<Fake>();
+        auto *fake = port.get();
+        std::promise<void> probing;
+        auto waiting = probing.get_future();
+        fake->answer = [&](Fake &self, const auto &line) {
+            if (line.find(" G29*") != std::string::npos) probing.set_value();
+            else if (line != "M112") self.ack(line);
+        };
+        Session printer(std::move(port));
+        printer.identify();
+        auto leveling = std::async(std::launch::async, [&] { return failure([&] { printer.level_live_bed(); }); });
+        assert(waiting.wait_for(2s) == std::future_status::ready);
+        printer.emergency_stop();
+        assert(leveling.wait_for(2s) == std::future_status::ready);
+        assert(leveling.get().find("Emergency stop requested") != std::string::npos);
+        assert(fake->dead && fake->sent.back() == "M112");
     }
     std::cout << "Native MINI serial smoke tests passed.\n";
 }

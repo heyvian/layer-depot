@@ -2,7 +2,7 @@
 
 The native preview builds OrcaSlicer v2.5.3 at commit `40c05129f566f3aef354ef4f9a6b3761fc678365` with the changes in `orca-layer-depot.patch`. The Windows x64 build uses Visual Studio's clang-cl, CMake 4.3.0 and Ninja 1.13.2.
 
-Run **Build the native Layer Depot preview** in GitHub Actions. A successful run produces the `Layer-Depot-Native-0.3.3-Windows-x64.zip` archive. Extract it and open **Layer Depot.exe** from the top-level folder. Prepare, Preview, Design and printing run in the Layer Depot window. The version folder includes the upstream license, the source patch and exact build provenance.
+Run **Build the native Layer Depot preview** in GitHub Actions. A successful run produces the `Layer-Depot-Native-0.3.4-Windows-x64.zip` archive. Extract it and open **Layer Depot.exe** from the top-level folder. Prepare, Preview, Design and printing run in the Layer Depot window. The version folder includes the upstream license, the source patch and exact build provenance.
 
 ## Stream a plate
 
@@ -25,7 +25,7 @@ The tube workflow draws on curved fixed-axis FFF and explicit nonplanar toolpath
 
 ## Live Draw on Windows
 
-Open **Design → Live Draw** to start in Practice with the selected FFF preset’s rectangular build plate. USB drawing is available for stock Prusa MINI-family presets. To draw on the printer, clear the bed, check the nozzle and filament preset, connect to the MINI+ COM port, and choose **Arm live printing**. Keep the printer in sight while drawing.
+Open **Design → Live Draw** to start in Practice with the selected FFF preset’s rectangular build plate. USB drawing is available for stock Prusa MINI-family presets. Clear the bed and check the nozzle and filament preset. Select the MINI+ COM port and choose **Connect**. Use **Level bed** to measure a mesh if needed, then choose **Arm live printing** to home the axes and heat for drawing. Arming reuses a mesh measured during the same connection at the selected bed temperature. Keep the printer in sight while drawing.
 
 | Input | Effect |
 | --- | --- |
@@ -38,13 +38,13 @@ Open **Design → Live Draw** to start in Practice with the selected FFF preset�
 | **Low / Medium / High** and hold **Q / E** | Sets the base bead size and trims it down or up while held |
 | **Finish and cool** or **Esc** | Finish drains movement and switches off heat. While armed, Esc requests an emergency stop |
 
-The print-head ghost follows your drawing target. A separate marker shows the position confirmed by the printer, and the trace shows completed extrusion. Motion is capped, and extrusion scales with the distance actually moved. When the drawing area loses focus, it clears new input and retracts after any in-flight step. Live Draw ends after 90 seconds without motion.
+The print-head ghost follows your drawing target. A separate marker shows the position confirmed by the printer, and the trace shows completed extrusion. You can cross earlier strokes. A straight upward jog travels without extruding even while the drawing input is held. Motion is capped, and extrusion scales with the distance actually moved. When the drawing area loses focus, it clears new input and retracts after any in-flight step. Live Draw ends after 90 seconds without motion.
 
-**Import mesh…** centers an STL, OBJ, or 3MF on the plate. **Use placed model** keeps the selected model’s position. The reference appears in all five views, and **Position…** adjusts its XY offsets and rotation. Choose **Use a physical part after homing** when a matching solid will be physically present. Start with the bed empty so the MINI+ can home and level. After the nozzle parks and cools, place and secure the part in the displayed position, clear your hands, then choose **Confirm part placed**. This mode supports parts up to 32 mm tall with room for the head to park.
+**Import mesh…** centers an STL, OBJ, or 3MF on the plate. **Use placed model** keeps the selected model’s position. The reference appears in all five views, and **Position…** adjusts its XY offsets and rotation. Choose **Use a physical part after homing** when a matching solid will be physically present. Keep the bed empty while leveling or arming. After the nozzle parks and cools, place and secure the part in the displayed position, clear your hands, then choose **Confirm part placed**. This mode supports parts up to 32 mm tall with room for the head to park.
 
 **Toolhead…** lets you load nozzle-aligned STL, OBJ, or 3MF geometry saved per printer preset. Use millimeters and set the mesh’s nozzle tip at its origin, or enter the tip coordinates in the file. Live Draw uses the original Ender-3 stock CAD and explicit hotend meshes available in Orca profiles. The MINI+ fallback is an approximate outline. Custom meshes change the ghost display. Physical reference clearance is modeled for the stock MINI+ carriage and SuperPINDA probe.
 
-Live Draw checks local support and clearance against the registered part and recorded deposits. The screen cannot detect an object that shifted, loose filament, or a fixture missing from the model. If USB drops or the stop cannot be confirmed, use the printer controls to stop it and turn off its heaters.
+Live Draw checks clearance against a registered physical part. It uses earlier deposits and the registered part to check support for raised extrusion. The screen cannot detect an object that shifted, loose filament, or a fixture missing from the model. If USB drops or the stop cannot be confirmed, use the printer controls to stop it and turn off its heaters.
 
 ## MINI+ performance and firmware
 
@@ -62,4 +62,4 @@ The launcher links its checked-in Windows icon resource. After changing `assets/
 
 The upstream compatibility workflow compiles the portable MINI serial and Design code against the latest stable Orca source. Its fixtures inspect generated XYZ and extrusion moves and validate that a textured tilted tube passes the serial streamer's G-code preflight.
 
-Select **Publish the tested native ZIP as a GitHub preview release** when dispatching the workflow to publish the verified archive as `native-v0.3.3` and make it the current GitHub download. The native launcher checks `native-v` releases, verifies the ZIP's GitHub SHA-256 digest, and stages the newer version directory. Use **Restart to update** in the app once it is ready, or open **Layer Depot.exe** again to start the staged version.
+Select **Publish the tested native ZIP as a GitHub preview release** when dispatching the workflow to publish the verified archive as `native-v0.3.4` and make it the current GitHub download. The native launcher checks `native-v` releases, verifies the ZIP's GitHub SHA-256 digest, and stages the newer version directory. Use **Restart to update** in the app once it is ready, or open **Layer Depot.exe** again to start the staged version.
