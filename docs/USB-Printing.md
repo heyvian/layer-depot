@@ -14,6 +14,8 @@ These steps use the native Layer Depot preview on Windows 10 or 11 x64. Look for
 4. Select the printer’s **USB port**, then choose **Connect**. Layer Depot checks the printer’s firmware identity before **Start print** becomes available.
 5. Make sure the printer is idle and the plate is clear. Choose **Start print**. Keep the PC awake and the cable connected until Layer Depot reports that the printer finished the job. The progress indicator counts G-code commands acknowledged by the printer.
 
+You can work on another plate or project while the print runs. Click **Hide** to get the print window out of the way. Open **View → USB Print Status** to check progress or use **Emergency stop**. Layer Depot waits for the print to finish or stop before it quits or restarts for an update.
+
 If the printer pauses, use its controls to resume or stop. In an emergency, choose **Emergency stop**. If USB has dropped or the stop cannot be confirmed, stop the printer and turn off its heaters with its physical controls. After a disconnect or stop, check the machine before reconnecting. A disconnected stream must start over. [Native USB streaming guide](https://github.com/heyvian/layer-depot/blob/main/native/README.md#stream-a-plate)
 
 ## Find the COM port

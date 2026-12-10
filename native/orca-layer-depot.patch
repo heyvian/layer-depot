@@ -27889,12 +27889,13 @@ index 0000000000000000000000000000000000000000..942aeb4697211d8485b1e1e9c204a7a8
 +} // namespace Slic3r::GUI::LayerDepotMini
 diff --git a/src/slic3r/GUI/LayerDepotStreamDialog.cpp b/src/slic3r/GUI/LayerDepotStreamDialog.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..5014f4be01d25dcb35c777f5eb8d117ea28cfd8c
+index 0000000000000000000000000000000000000000..a06db3c5226121b25966b58a717e2f8def39c95a
 --- /dev/null
 +++ b/src/slic3r/GUI/LayerDepotStreamDialog.cpp
-@@ -0,0 +1,525 @@
+@@ -0,0 +1,564 @@
 +#include "LayerDepotStreamDialog.hpp"
 +
++#include "GUI.hpp"
 +#include "I18N.hpp"
 +#include "LayerDepotBuddyDialog.hpp"
 +#include "LayerDepotMiniSerial.hpp"
@@ -27909,6 +27910,7 @@ index 0000000000000000000000000000000000000000..5014f4be01d25dcb35c777f5eb8d117e
 +#include <memory>
 +#include <mutex>
 +#include <optional>
++#include <stdexcept>
 +#include <string>
 +#include <system_error>
 +#include <utility>
@@ -27916,9 +27918,9 @@ index 0000000000000000000000000000000000000000..5014f4be01d25dcb35c777f5eb8d117e
 +#include <wx/button.h>
 +#include <wx/choice.h>
 +#include <wx/event.h>
++#include <wx/filename.h>
 +#include <wx/font.h>
 +#include <wx/gauge.h>
-+#include <wx/msgdlg.h>
 +#include <wx/sizer.h>
 +#include <wx/stattext.h>
 +#include <wx/string.h>
@@ -27980,19 +27982,53 @@ index 0000000000000000000000000000000000000000..5014f4be01d25dcb35c777f5eb8d117e
 +
 +enum class Phase { Idle, Connecting, Connected, Printing, Stopping, Complete };
 +
++class StreamSnapshot
++{
++public:
++    explicit StreamSnapshot(const std::filesystem::path &source)
++    {
++        if (!std::filesystem::is_regular_file(source) || std::filesystem::file_size(source) == 0)
++            throw std::runtime_error(_u8L("The sliced G-code is missing or empty. Slice the plate again."));
++
++        const wxString filename = wxFileName::CreateTempFileName("layer-depot-stream-");
++        if (filename.empty())
++            throw std::runtime_error(_u8L("Could not create a temporary G-code file."));
++#ifdef _WIN32
++        path = std::filesystem::path(filename.ToStdWstring());
++#else
++        path = std::filesystem::u8path(into_u8(filename));
++#endif
++        try {
++            std::filesystem::copy_file(source, path, std::filesystem::copy_options::overwrite_existing);
++        } catch (...) {
++            remove();
++            throw;
++        }
++    }
++
++    ~StreamSnapshot() { remove(); }
++    StreamSnapshot(const StreamSnapshot &) = delete;
++    StreamSnapshot &operator=(const StreamSnapshot &) = delete;
++
++    std::filesystem::path path;
++
++private:
++    void remove() noexcept
++    {
++        std::error_code error;
++        std::filesystem::remove(path, error);
++    }
++};
++
 +} // namespace
 +
 +class LayerDepotStreamDialog::Impl final : public wxEvtHandler
 +{
 +public:
-+    Impl(LayerDepotStreamDialog &dialog, std::filesystem::path gcode_path, const wxString &job_name)
-+        : m_dialog(dialog), m_gcode_path(std::move(gcode_path)),
++    Impl(LayerDepotStreamDialog &dialog, const std::filesystem::path &gcode_path, const wxString &job_name)
++        : m_dialog(dialog), m_snapshot(gcode_path),
 +          m_job_name(job_name.IsEmpty() ? wxString("print.gcode") : job_name), m_timer(this)
 +    {
-+        std::error_code file_error;
-+        m_has_job = std::filesystem::is_regular_file(m_gcode_path, file_error) &&
-+                    std::filesystem::file_size(m_gcode_path, file_error) > 0 && !file_error;
-+
 +        const int margin = m_dialog.FromDIP(16);
 +        const int gap = m_dialog.FromDIP(8);
 +        auto *layout = new wxBoxSizer(wxVERTICAL);
@@ -28120,10 +28156,13 @@ index 0000000000000000000000000000000000000000..5014f4be01d25dcb35c777f5eb8d117e
 +        m_ports_control->Enable(idle && !m_ports.empty());
 +        m_reload->Enable(idle);
 +        m_connect->SetLabel(connected ? _L("Disconnect") : _L("Connect"));
-+        m_connect->Enable(connected || (idle && m_has_job && m_ports_control->GetSelection() != wxNOT_FOUND));
++        m_connect->Enable(connected || (idle && m_ports_control->GetSelection() != wxNOT_FOUND));
 +        m_start->Enable(m_phase == Phase::Connected);
 +        m_stop->Enable(m_phase == Phase::Printing);
-+        m_buddy->Enable(idle && m_has_job);
++        m_buddy->Enable(idle);
++        const bool printing = m_phase == Phase::Printing;
++        m_close->SetLabel(printing ? _L("Hide") : _L("Close"));
++        m_close->SetToolTip(printing ? _L("The print continues. Reopen this window from View → USB Print Status.") : wxString());
 +        m_close->Enable(m_phase != Phase::Stopping);
 +    }
 +
@@ -28150,9 +28189,7 @@ index 0000000000000000000000000000000000000000..5014f4be01d25dcb35c777f5eb8d117e
 +            if (selection != wxNOT_FOUND)
 +                m_ports_control->SetSelection(selection);
 +            const auto usb_status = Mini::probe_mini_usb(m_ports);
-+            if (!m_has_job)
-+                set_status(_L("The sliced G-code is missing or empty. Close this window and slice the plate again."));
-+            else if (usb_status == Mini::UsbStatus::detected_without_port) {
++            if (usb_status == Mini::UsbStatus::detected_without_port) {
 +                set_status(_L("Windows detected the MINI+ on USB but did not assign a COM port."));
 +                set_details(_L("Windows 10 and 11 include the USB Serial driver. Check Device Manager and Windows Update, then refresh."));
 +            } else if (usb_status == Mini::UsbStatus::not_detected || m_ports.empty()) {
@@ -28182,7 +28219,7 @@ index 0000000000000000000000000000000000000000..5014f4be01d25dcb35c777f5eb8d117e
 +            return;
 +        }
 +        const int selection = m_ports_control->GetSelection();
-+        if (m_phase != Phase::Idle || !m_has_job || selection == wxNOT_FOUND)
++        if (m_phase != Phase::Idle || selection == wxNOT_FOUND)
 +            return;
 +        const auto port = m_ports[selection].name;
 +        auto connection = std::make_shared<PrinterConnection>();
@@ -28223,7 +28260,7 @@ index 0000000000000000000000000000000000000000..5014f4be01d25dcb35c777f5eb8d117e
 +        if (!session)
 +            return;
 +        try {
-+            m_worker = std::async(std::launch::async, [session, gcode_path = m_gcode_path] {
++            m_worker = std::async(std::launch::async, [session, gcode_path = m_snapshot.path] {
 +                session->print(gcode_path);
 +                return std::string();
 +            });
@@ -28269,8 +28306,8 @@ index 0000000000000000000000000000000000000000..5014f4be01d25dcb35c777f5eb8d117e
 +
 +    void on_buddy(wxCommandEvent &)
 +    {
-+        if (m_phase == Phase::Idle && m_has_job)
-+            show_layer_depot_buddy_dialog(&m_dialog, m_gcode_path, m_job_name);
++        if (m_phase == Phase::Idle)
++            show_layer_depot_buddy_dialog(&m_dialog, m_snapshot.path, m_job_name);
 +    }
 +
 +    void request_close()
@@ -28278,19 +28315,13 @@ index 0000000000000000000000000000000000000000..5014f4be01d25dcb35c777f5eb8d117e
 +        if (m_phase == Phase::Stopping)
 +            return;
 +        if (m_phase == Phase::Printing) {
-+            wxMessageDialog confirm(&m_dialog, _L("Send an emergency stop to the MINI+ before closing this print window?"),
-+                                    _L("Stop the print"), wxYES_NO | wxNO_DEFAULT | wxICON_WARNING);
-+            if (confirm.ShowModal() != wxID_YES)
-+                return;
-+            if (m_phase == Phase::Printing) {
-+                interrupt(true, true);
-+                return;
-+            }
++            m_dialog.Hide();
++            return;
 +        }
 +        if (m_connection) {
 +            interrupt(false, true);
 +        } else {
-+            m_dialog.EndModal(wxID_CANCEL);
++            m_dialog.Destroy();
 +        }
 +    }
 +
@@ -28302,7 +28333,7 @@ index 0000000000000000000000000000000000000000..5014f4be01d25dcb35c777f5eb8d117e
 +            event.Veto();
 +            request_close();
 +        } else {
-+            event.Skip();
++            m_dialog.Destroy();
 +        }
 +    }
 +
@@ -28354,7 +28385,7 @@ index 0000000000000000000000000000000000000000..5014f4be01d25dcb35c777f5eb8d117e
 +                                       : _L("Could not close the USB connection cleanly."));
 +                set_details(*m_interrupt_error);
 +            } else if (m_close_after_interrupt) {
-+                m_dialog.EndModal(wxID_CANCEL);
++                m_dialog.Destroy();
 +                return;
 +            } else {
 +                set_status(m_emergency ? _L("Emergency stop sent. Check the printer and reset it before reconnecting.")
@@ -28381,12 +28412,18 @@ index 0000000000000000000000000000000000000000..5014f4be01d25dcb35c777f5eb8d117e
 +        }
 +    }
 +
++public:
++    bool has_active_usb_operation() const
++    {
++        return m_phase == Phase::Connecting || m_phase == Phase::Printing || m_phase == Phase::Stopping;
++    }
++
++private:
 +    LayerDepotStreamDialog &m_dialog;
-+    const std::filesystem::path m_gcode_path;
++    const StreamSnapshot m_snapshot;
 +    const wxString m_job_name;
 +    wxTimer m_timer;
 +    Phase m_phase = Phase::Idle;
-+    bool m_has_job = false;
 +    bool m_emergency = false;
 +    bool m_close_after_interrupt = false;
 +    std::vector<Mini::Port> m_ports;
@@ -28409,21 +28446,23 @@ index 0000000000000000000000000000000000000000..5014f4be01d25dcb35c777f5eb8d117e
 +    wxTextCtrl *m_details = nullptr;
 +};
 +
-+LayerDepotStreamDialog::LayerDepotStreamDialog(wxWindow *parent, std::filesystem::path gcode_path, const wxString &job_name)
++LayerDepotStreamDialog::LayerDepotStreamDialog(wxWindow *parent, const std::filesystem::path &gcode_path, const wxString &job_name)
 +    : wxDialog(parent, wxID_ANY, _L("Stream to Printer"), wxDefaultPosition, wxDefaultSize,
 +               wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER),
-+      m_impl(std::make_unique<Impl>(*this, std::move(gcode_path), job_name))
++      m_impl(std::make_unique<Impl>(*this, gcode_path, job_name))
 +{}
 +
 +LayerDepotStreamDialog::~LayerDepotStreamDialog() = default;
 +
++bool LayerDepotStreamDialog::has_active_usb_operation() const { return m_impl->has_active_usb_operation(); }
++
 +} // namespace Slic3r::GUI
 diff --git a/src/slic3r/GUI/LayerDepotStreamDialog.hpp b/src/slic3r/GUI/LayerDepotStreamDialog.hpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..6b32505b8a25425b9e2e049642bb401bf0272fa9
+index 0000000000000000000000000000000000000000..b093c7ee9cf4c5489c13e69e2b64355a80e350b5
 --- /dev/null
 +++ b/src/slic3r/GUI/LayerDepotStreamDialog.hpp
-@@ -0,0 +1,20 @@
+@@ -0,0 +1,21 @@
 +#pragma once
 +
 +#include <filesystem>
@@ -28435,8 +28474,9 @@ index 0000000000000000000000000000000000000000..6b32505b8a25425b9e2e049642bb401b
 +class LayerDepotStreamDialog final : public wxDialog
 +{
 +public:
-+    LayerDepotStreamDialog(wxWindow *parent, std::filesystem::path gcode_path, const wxString &job_name);
++    LayerDepotStreamDialog(wxWindow *parent, const std::filesystem::path &gcode_path, const wxString &job_name);
 +    ~LayerDepotStreamDialog() override;
++    bool has_active_usb_operation() const;
 +
 +private:
 +    class Impl;
@@ -28446,10 +28486,10 @@ index 0000000000000000000000000000000000000000..6b32505b8a25425b9e2e049642bb401b
 +} // namespace Slic3r::GUI
 diff --git a/src/slic3r/GUI/LayerDepotUpdater.cpp b/src/slic3r/GUI/LayerDepotUpdater.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..3f97a13150f9331d4d4767eafc98b8162c8bb455
+index 0000000000000000000000000000000000000000..9b14c37d0b4dce3ebbf281191fdbd1397f6b7de1
 --- /dev/null
 +++ b/src/slic3r/GUI/LayerDepotUpdater.cpp
-@@ -0,0 +1,375 @@
+@@ -0,0 +1,376 @@
 +#include "LayerDepotUpdater.hpp"
 +
 +#include "BackgroundSlicingProcess.hpp"
@@ -28700,6 +28740,7 @@ index 0000000000000000000000000000000000000000..3f97a13150f9331d4d4767eafc98b816
 +bool LayerDepotUpdater::safe_to_restart() const
 +{
 +    if (m_app.mainframe == nullptr || m_app.is_closing() || m_app.plater() == nullptr
++        || m_app.plater()->has_active_layer_depot_stream()
 +        || m_app.plater()->is_background_process_slicing() || m_app.plater()->background_process().running()
 +        || m_app.plater()->is_export_gcode_scheduled())
 +        return false;
@@ -28891,7 +28932,7 @@ index 0000000000000000000000000000000000000000..92edc420b1e543295960c5efd0cbd105
 +
 +} // namespace Slic3r::GUI
 diff --git a/src/slic3r/GUI/MainFrame.cpp b/src/slic3r/GUI/MainFrame.cpp
-index 7208bc673933b93658ce59269f0a5b052ac199f1..65a8e1438a1be3b89db995ce9939f372426a4540 100644
+index 7208bc673933b93658ce59269f0a5b052ac199f1..8fd059ad17cc19db5c459955010fe65cd6462d33 100644
 --- a/src/slic3r/GUI/MainFrame.cpp
 +++ b/src/slic3r/GUI/MainFrame.cpp
 @@ -68,6 +68,7 @@
@@ -28937,7 +28978,23 @@ index 7208bc673933b93658ce59269f0a5b052ac199f1..65a8e1438a1be3b89db995ce9939f372
  #else
      auto panel_topbar = new wxPanel(this, wxID_ANY);
      panel_topbar->SetBackgroundColour(wxColour(38, 46, 48));
-@@ -735,6 +741,9 @@ DPIFrame(NULL, wxID_ANY, "", wxDefaultPosition, wxDefaultSize, BORDERLESS_FRAME_
+@@ -689,6 +695,15 @@ DPIFrame(NULL, wxID_ANY, "", wxDefaultPosition, wxDefaultSize, BORDERLESS_FRAME_
+     // declare events
+     Bind(wxEVT_CLOSE_WINDOW, [this](wxCloseEvent& event) {
+         BOOST_LOG_TRIVIAL(info) << __FUNCTION__<< ": mainframe received close_widow event";
++#ifdef _WIN32
++        if (event.CanVeto() && m_plater != nullptr && m_plater->has_active_layer_depot_stream()) {
++            event.Veto();
++            m_plater->show_layer_depot_stream_status();
++            MessageDialog(this, _L("Finish the USB print or stop it before closing Layer Depot."),
++                          _L("USB Print Status"), wxOK | wxICON_INFORMATION).ShowModal();
++            return;
++        }
++#endif
+         if (event.CanVeto() && m_plater->get_view3D_canvas3D()->get_gizmos_manager().is_in_editing_mode(true)) {
+             // prevents to open the save dirty project dialog
+             event.Veto();
+@@ -735,6 +750,9 @@ DPIFrame(NULL, wxID_ANY, "", wxDefaultPosition, wxDefaultSize, BORDERLESS_FRAME_
          //}
      #endif
  
@@ -28947,7 +29004,7 @@ index 7208bc673933b93658ce59269f0a5b052ac199f1..65a8e1438a1be3b89db995ce9939f372
          MarkdownTip::ExitTip();
          // Prevent queued selection/UI refresh work from running as normal during reset.
          wxGetApp().set_closing(true);
-@@ -897,6 +906,16 @@ bool MainFrame::handle_global_shortcut(const KeyChord& chord)
+@@ -897,6 +915,16 @@ bool MainFrame::handle_global_shortcut(const KeyChord& chord)
          }
          break;
      case Shortcut::PrintPlate:
@@ -28964,7 +29021,7 @@ index 7208bc673933b93658ce59269f0a5b052ac199f1..65a8e1438a1be3b89db995ce9939f372
          m_plater->apply_background_progress();
          m_print_enable = get_enable_print_status();
          m_print_btn->Enable(m_print_enable);
-@@ -1246,6 +1265,25 @@ void MainFrame::update_layout()
+@@ -1246,6 +1274,25 @@ void MainFrame::update_layout()
          }
  #endif
          m_tabpanel->InsertPage(prepare_pos, TAB_ID_PREPARE, m_plater, _L("Prepare"), "tab_3d_active");
@@ -28990,7 +29047,7 @@ index 7208bc673933b93658ce59269f0a5b052ac199f1..65a8e1438a1be3b89db995ce9939f372
          m_tabpanel->InsertPage(prepare_pos + 1, TAB_ID_PREVIEW, m_plater, _L("Preview"), "tab_preview_active");
          m_main_sizer->Add(m_tabpanel, 1, wxEXPAND | wxTOP, 0);
  
-@@ -1263,6 +1301,8 @@ void MainFrame::update_layout()
+@@ -1263,6 +1310,8 @@ void MainFrame::update_layout()
  
                  if (!preview_only_hint())
                      return;
@@ -28999,7 +29056,7 @@ index 7208bc673933b93658ce59269f0a5b052ac199f1..65a8e1438a1be3b89db995ce9939f372
              }
              evt.Skip();
          });
-@@ -1340,6 +1380,7 @@ void MainFrame::shutdown()
+@@ -1340,6 +1389,7 @@ void MainFrame::shutdown()
      if (ProjectPanel* project = ProjectPanel::if_built())
          project->shutdown();
      m_plugin_pages.shutdown();
@@ -29007,7 +29064,7 @@ index 7208bc673933b93658ce59269f0a5b052ac199f1..65a8e1438a1be3b89db995ce9939f372
      if (m_plater != nullptr)
          m_plater->remove_dock_panes();
  #ifdef SLIC3R_CAD
-@@ -1518,6 +1559,8 @@ void MainFrame::init_tabpanel() {
+@@ -1518,6 +1568,8 @@ void MainFrame::init_tabpanel() {
          wxWindow* panel = m_tabpanel->GetCurrentPage();
          //wxString page_text = m_tabpanel->GetPageText(sel);
          m_last_selected_tab = m_tabpanel->GetSelectedPageName();
@@ -29016,7 +29073,7 @@ index 7208bc673933b93658ce59269f0a5b052ac199f1..65a8e1438a1be3b89db995ce9939f372
          if (panel == m_plater) {
              if (m_last_selected_tab == TAB_ID_PREPARE) {
                  wxPostEvent(m_plater, SimpleEvent(EVT_GLVIEWTOOLBAR_3D));
-@@ -1791,6 +1834,62 @@ bool MainFrame::is_prepare_or_preview_tab() const
+@@ -1791,6 +1843,62 @@ bool MainFrame::is_prepare_or_preview_tab() const
      return tab == TAB_ID_PREPARE || tab == TAB_ID_PREVIEW;
  }
  
@@ -29079,7 +29136,7 @@ index 7208bc673933b93658ce59269f0a5b052ac199f1..65a8e1438a1be3b89db995ce9939f372
  void MainFrame::fit_tab_labels()
  {
      if (!m_tabpanel || !m_slice_option_btn) // ignore layout change while slice/print buttons not visible
-@@ -2054,7 +2153,7 @@ bool MainFrame::can_export_supports() const
+@@ -2054,7 +2162,7 @@ bool MainFrame::can_export_supports() const
  
  bool MainFrame::can_export_gcode() const
  {
@@ -29088,7 +29145,7 @@ index 7208bc673933b93658ce59269f0a5b052ac199f1..65a8e1438a1be3b89db995ce9939f372
          return false;
  
      if (m_plater->model().objects.empty())
-@@ -2074,7 +2173,7 @@ bool MainFrame::can_export_gcode() const
+@@ -2074,7 +2182,7 @@ bool MainFrame::can_export_gcode() const
  
  bool MainFrame::can_export_all_gcode() const
  {
@@ -29097,7 +29154,7 @@ index 7208bc673933b93658ce59269f0a5b052ac199f1..65a8e1438a1be3b89db995ce9939f372
          return false;
  
      if (m_plater->model().objects.empty())
-@@ -2180,7 +2279,8 @@ bool MainFrame::can_delete_all() const
+@@ -2180,7 +2288,8 @@ bool MainFrame::can_delete_all() const
  
  bool MainFrame::can_reslice() const
  {
@@ -29107,7 +29164,7 @@ index 7208bc673933b93658ce59269f0a5b052ac199f1..65a8e1438a1be3b89db995ce9939f372
  }
  
  namespace {
-@@ -2198,6 +2298,7 @@ const char* print_select_type_key(MainFrame::PrintSelectType type)
+@@ -2198,6 +2307,7 @@ const char* print_select_type_key(MainFrame::PrintSelectType type)
      case MainFrame::eSendToPrinter:       return "send_to_printer";
      case MainFrame::eSendToPrinterAll:    return "send_to_printer_all";
      case MainFrame::ePrintMultiMachine:   return "print_multi_machine";
@@ -29115,7 +29172,7 @@ index 7208bc673933b93658ce59269f0a5b052ac199f1..65a8e1438a1be3b89db995ce9939f372
      case MainFrame::eUploadGcode:         break; // Orca: no dropdown entry, never selectable
      }
      return "";
-@@ -2216,6 +2317,7 @@ wxString print_select_type_label(MainFrame::PrintSelectType type)
+@@ -2216,6 +2326,7 @@ wxString print_select_type_label(MainFrame::PrintSelectType type)
      case MainFrame::eSendToPrinter:       return _L("Send");
      case MainFrame::eSendToPrinterAll:    return _L("Send all");
      case MainFrame::ePrintMultiMachine:   return _L("Send to Multi-device");
@@ -29123,7 +29180,7 @@ index 7208bc673933b93658ce59269f0a5b052ac199f1..65a8e1438a1be3b89db995ce9939f372
      case MainFrame::eUploadGcode:         break; // Orca: no dropdown entry, never selectable
      }
      return _L("Print plate");
-@@ -2224,10 +2326,22 @@ wxString print_select_type_label(MainFrame::PrintSelectType type)
+@@ -2224,10 +2335,22 @@ wxString print_select_type_label(MainFrame::PrintSelectType type)
  
  std::vector<MainFrame::PrintSelectType> MainFrame::available_print_actions() const
  {
@@ -29146,7 +29203,7 @@ index 7208bc673933b93658ce59269f0a5b052ac199f1..65a8e1438a1be3b89db995ce9939f372
      if (preset_bundle && !preset_bundle->is_bbl_vendor() && !use_printer_agents) {
          // ThirdParty actions
          actions.push_back(eSendGcode);
-@@ -2267,11 +2381,45 @@ std::vector<MainFrame::PrintSelectType> MainFrame::available_print_actions() con
+@@ -2267,11 +2390,45 @@ std::vector<MainFrame::PrintSelectType> MainFrame::available_print_actions() con
      return actions;
  }
  
@@ -29193,7 +29250,7 @@ index 7208bc673933b93658ce59269f0a5b052ac199f1..65a8e1438a1be3b89db995ce9939f372
      m_print_enable = get_enable_print_status();
      m_print_btn->Enable(m_print_enable);
      this->Layout();
-@@ -2391,6 +2539,8 @@ wxBoxSizer* MainFrame::create_side_tools()
+@@ -2391,6 +2548,8 @@ wxBoxSizer* MainFrame::create_side_tools()
  
      m_slice_btn->Bind(wxEVT_BUTTON, [this](wxCommandEvent& event)
          {
@@ -29202,7 +29259,7 @@ index 7208bc673933b93658ce59269f0a5b052ac199f1..65a8e1438a1be3b89db995ce9939f372
  
              //this->m_plater->select_view_3D("Preview");
              m_plater->exit_gizmo();
-@@ -2418,6 +2568,23 @@ wxBoxSizer* MainFrame::create_side_tools()
+@@ -2418,6 +2577,23 @@ wxBoxSizer* MainFrame::create_side_tools()
  
      m_print_btn->Bind(wxEVT_BUTTON, [this](wxCommandEvent& event)
          {
@@ -29226,7 +29283,7 @@ index 7208bc673933b93658ce59269f0a5b052ac199f1..65a8e1438a1be3b89db995ce9939f372
              //this->m_plater->select_view_3D("Preview");
              if (m_print_select == ePrintAll || m_print_select == ePrintPlate || m_print_select == ePrintMultiMachine)
              {
-@@ -2520,6 +2687,8 @@ wxBoxSizer* MainFrame::create_side_tools()
+@@ -2520,6 +2696,8 @@ wxBoxSizer* MainFrame::create_side_tools()
  
  bool MainFrame::get_enable_slice_status()
  {
@@ -29235,7 +29292,7 @@ index 7208bc673933b93658ce59269f0a5b052ac199f1..65a8e1438a1be3b89db995ce9939f372
      bool enable = true;
  
      bool on_slicing = m_plater->is_background_process_slicing();
-@@ -2571,6 +2740,15 @@ bool MainFrame::get_enable_slice_status()
+@@ -2571,6 +2749,15 @@ bool MainFrame::get_enable_slice_status()
  
  bool MainFrame::get_enable_print_status()
  {
@@ -29251,20 +29308,20 @@ index 7208bc673933b93658ce59269f0a5b052ac199f1..65a8e1438a1be3b89db995ce9939f372
      bool enable = true;
  
      PartPlateList &part_plate_list = m_plater->get_partplate_list();
-@@ -2591,6 +2769,12 @@ bool MainFrame::get_enable_print_status()
+@@ -2591,6 +2778,12 @@ bool MainFrame::get_enable_print_status()
          }
          enable = enable && !is_all_plates;
      }
 +#ifdef _WIN32
 +    else if (m_print_select == eStreamToPrinter)
 +    {
-+        enable = m_plater->can_stream_to_printer();
++        enable = m_plater->has_layer_depot_stream_window() || m_plater->can_stream_to_printer();
 +    }
 +#endif
      else if (m_print_select == eExportGcode)
      {
          if (!current_plate->is_slice_result_valid())
-@@ -2847,6 +3031,8 @@ void MainFrame::on_sys_color_changed()
+@@ -2847,6 +3040,8 @@ void MainFrame::on_sys_color_changed()
  
      if (DiffPresetDialog* dialog = DiffPresetDialog::if_built())
          dialog->on_sys_color_changed();
@@ -29273,7 +29330,7 @@ index 7208bc673933b93658ce59269f0a5b052ac199f1..65a8e1438a1be3b89db995ce9939f372
  
      // BBS
      m_tabpanel->Rescale();
-@@ -2909,6 +3095,28 @@ wxMenu* MainFrame::generate_help_menu()
+@@ -2909,6 +3104,28 @@ wxMenu* MainFrame::generate_help_menu()
          [](wxCommandEvent&) { wxGetApp().keyboard_shortcuts(ShortcutContext::Global); });
      // Show Beginner's Tutorial
      append_menu_item(helpMenu, wxID_ANY, _L("Setup Wizard"), _L("Setup Wizard"), [](wxCommandEvent &) {wxGetApp().ShowUserGuide();});
@@ -29302,7 +29359,7 @@ index 7208bc673933b93658ce59269f0a5b052ac199f1..65a8e1438a1be3b89db995ce9939f372
  
      helpMenu->AppendSeparator();
  
-@@ -2954,10 +3162,15 @@ wxMenu* MainFrame::generate_help_menu()
+@@ -2954,10 +3171,15 @@ wxMenu* MainFrame::generate_help_menu()
          }, "", nullptr, []() {
              return true;
          });
@@ -29319,7 +29376,7 @@ index 7208bc673933b93658ce59269f0a5b052ac199f1..65a8e1438a1be3b89db995ce9939f372
      append_menu_item(helpMenu, wxID_ANY, about_title, about_title,
              [](wxCommandEvent&) { Slic3r::GUI::about(); });
  #endif
-@@ -3159,8 +3372,11 @@ void MainFrame::init_menubar_as_editor()
+@@ -3159,8 +3381,11 @@ void MainFrame::init_menubar_as_editor()
              [this]() {return can_export_all_gcode(); }, this);
  
          append_menu_item(export_menu, wxID_ANY, _L("Export G-code") + dots/* + "\t" + ctrl + "G"*/, _L("Export current plate as G-code"),
@@ -29333,7 +29390,19 @@ index 7208bc673933b93658ce59269f0a5b052ac199f1..65a8e1438a1be3b89db995ce9939f372
  
          append_menu_item(export_menu, wxID_ANY, _L("Export toolpaths as OBJ") + dots, _L("Export toolpaths as OBJ"),
              [this](wxCommandEvent&) { if (m_plater != nullptr) m_plater->export_toolpaths_to_obj(); }, "menu_export_toolpaths", nullptr,
-@@ -3938,7 +4154,7 @@ void MainFrame::init_menubar_as_gcodeviewer()
+@@ -3435,6 +3660,11 @@ void MainFrame::init_menubar_as_editor()
+     if (m_plater) {
+         viewMenu = new wxMenu();
+         add_common_view_menu_items(viewMenu, std::bind(&MainFrame::can_change_view, this));
++#ifdef _WIN32
++        append_menu_item(viewMenu, wxID_ANY, _L("USB Print Status…"), _L("Show the current USB print"),
++            [this](wxCommandEvent&) { m_plater->show_layer_depot_stream_status(); }, "", nullptr,
++            [this] { return m_plater != nullptr && m_plater->has_layer_depot_stream_window(); });
++#endif
+         viewMenu->AppendSeparator();
+ 
+         //BBS perspective view
+@@ -3938,7 +4168,7 @@ void MainFrame::init_menubar_as_gcodeviewer()
              [](wxCommandEvent&) { start_new_slicer(); }, "", nullptr,
              []() {return true; }, this);
          fileMenu->AppendSeparator();
@@ -29342,7 +29411,7 @@ index 7208bc673933b93658ce59269f0a5b052ac199f1..65a8e1438a1be3b89db995ce9939f372
              [this](wxCommandEvent&) { Close(false); });
      }
  
-@@ -3983,7 +4199,7 @@ void MainFrame::update_menubar()
+@@ -3983,7 +4213,7 @@ void MainFrame::update_menubar()
  
  void MainFrame::reslice_now()
  {
@@ -29351,7 +29420,7 @@ index 7208bc673933b93658ce59269f0a5b052ac199f1..65a8e1438a1be3b89db995ce9939f372
          m_plater->reslice();
  }
  
-@@ -4457,6 +4673,10 @@ void MainFrame::on_config_changed(DynamicPrintConfig* config) const
+@@ -4457,6 +4687,10 @@ void MainFrame::on_config_changed(DynamicPrintConfig* config) const
  
  void MainFrame::set_print_button_to_default(PrintSelectType select_type)
  {
@@ -29362,7 +29431,7 @@ index 7208bc673933b93658ce59269f0a5b052ac199f1..65a8e1438a1be3b89db995ce9939f372
      // Orca: keep the user's remembered print/export action instead of resetting it to the computed
      // default. get_remembered_print_select() already rejects anything this printer does not offer.
      PrintSelectType remembered;
-@@ -4857,7 +5077,7 @@ std::string MainFrame::get_dir_name(const wxString &full_name) const
+@@ -4857,7 +5091,7 @@ std::string MainFrame::get_dir_name(const wxString &full_name) const
  // ----------------------------------------------------------------------------
  
  SettingsDialog::SettingsDialog(MainFrame* mainframe)
@@ -29661,10 +29730,10 @@ index c301b06cfe3949ff8f62af37414d461d8ca1a807..e93c00a64d93c4f47c31beaf22db0ad8
      int                             m_btn_margin;
      int                             m_line_margin;
 diff --git a/src/slic3r/GUI/Plater.cpp b/src/slic3r/GUI/Plater.cpp
-index 0b67d1aa3e63ed5a853eca01f114ea0a068fa4cb..b7c3620324c0781f093ecbf1c8a13b3ab06694dc 100644
+index 0b67d1aa3e63ed5a853eca01f114ea0a068fa4cb..ca7de91d449af652f1a74efcb50023690beb8631 100644
 --- a/src/slic3r/GUI/Plater.cpp
 +++ b/src/slic3r/GUI/Plater.cpp
-@@ -291,6 +291,18 @@
+@@ -291,6 +291,19 @@
  
  #include "PhysicalPrinterDialog.hpp"
  #include "PrintHostDialogs.hpp"
@@ -29679,11 +29748,12 @@ index 0b67d1aa3e63ed5a853eca01f114ea0a068fa4cb..b7c3620324c0781f093ecbf1c8a13b3a
 +#include "LayerDepotMiniSerial.hpp"
 +#include "LayerDepotStreamDialog.hpp"
 +#include <filesystem>
++#include <wx/weakref.h>
 +#endif
  #include "PlateSettingsDialog.hpp"
  #include "DailyTips.hpp"
  #include "CreatePresetsDialog.hpp"
-@@ -7183,6 +7195,22 @@ enum ExportingStatus{
+@@ -7183,6 +7196,22 @@ enum ExportingStatus{
  };
  
  // Plater / private
@@ -29706,7 +29776,7 @@ index 0b67d1aa3e63ed5a853eca01f114ea0a068fa4cb..b7c3620324c0781f093ecbf1c8a13b3a
  struct Plater::priv
  {
      // PIMPL back pointer ("Q-Pointer")
-@@ -7241,6 +7269,12 @@ struct Plater::priv
+@@ -7241,6 +7270,20 @@ struct Plater::priv
      bool m_ignore_event{false};
      bool m_slice_all{false};
      bool m_is_slicing {false};
@@ -29714,12 +29784,20 @@ index 0b67d1aa3e63ed5a853eca01f114ea0a068fa4cb..b7c3620324c0781f093ecbf1c8a13b3a
 +    std::size_t design_generation {0};
 +    bool design_pending {false};
 +#ifdef _WIN32
-+    bool m_stream_dialog_open{false};
++    bool m_live_draw_open{false};
++    wxWeakRef<LayerDepotStreamDialog> m_stream_dialog;
++
++    void open_stream_dialog(const fs::path &source, const wxString &name)
++    {
++        wxBusyCursor busy;
++        m_stream_dialog = new LayerDepotStreamDialog(main_frame, std::filesystem::path(source.native()), name);
++        m_stream_dialog->Show();
++    }
 +#endif
      // Missing-plugin set signatures (sorted full refs joined by '\n'), one per notification. They
      // gate plugin-load re-validation and avoid needlessly recreating the notification when the set
      // is unchanged. Whether missing plugins block slicing is derived directly from PluginResolver
-@@ -7864,6 +7898,12 @@ Plater::priv::priv(Plater *q, MainFrame *main_frame)
+@@ -7864,6 +7907,12 @@ Plater::priv::priv(Plater *q, MainFrame *main_frame)
          "extruder_colour", "filament_colour", "filament_type", "filament_is_support", "material_colour", "printable_height", "extruder_printable_height", "printer_model", "printer_technology",
          // These values are necessary to construct SlicingParameters by the Canvas3D variable layer height editor.
          "layer_height", "initial_layer_print_height", "min_layer_height", "max_layer_height",
@@ -29732,7 +29810,7 @@ index 0b67d1aa3e63ed5a853eca01f114ea0a068fa4cb..b7c3620324c0781f093ecbf1c8a13b3a
          "wall_loops", "outer_wall_filament_id", "inner_wall_filament_id", "sparse_infill_density", "sparse_infill_filament_id", "top_shell_layers",
          "enable_support", "support_filament", "support_interface_filament",
          "support_top_z_distance", "support_bottom_z_distance", "raft_layers",
-@@ -10671,6 +10711,7 @@ void Plater::priv::selection_changed()
+@@ -10671,6 +10720,7 @@ void Plater::priv::selection_changed()
  
  void Plater::priv::object_list_changed()
  {
@@ -29740,7 +29818,7 @@ index 0b67d1aa3e63ed5a853eca01f114ea0a068fa4cb..b7c3620324c0781f093ecbf1c8a13b3a
      const bool export_in_progress = this->background_process.is_export_scheduled(); // || ! send_gcode_file.empty());
      // XXX: is this right?
      //const bool model_fits = view3D->get_canvas3d()->check_volumes_outside_state() == ModelInstancePVS_Inside;
-@@ -10823,6 +10864,7 @@ void Plater::priv::delete_all_objects_from_model()
+@@ -10823,6 +10873,7 @@ void Plater::priv::delete_all_objects_from_model()
  
  void Plater::priv::reset(bool apply_presets_change, bool reload_presets)
  {
@@ -29748,7 +29826,7 @@ index 0b67d1aa3e63ed5a853eca01f114ea0a068fa4cb..b7c3620324c0781f093ecbf1c8a13b3a
      // TakeSnapshot below and load_current_presets() further down each re-evaluate the
      // aggregate dirty flag against a baseline that hasn't been reset yet, so they can toggle
      // is_dirty() back and forth several times before it settles; coalesce those into one event.
-@@ -11133,7 +11175,7 @@ void Plater::priv::schedule_auto_reslice_if_needed()
+@@ -11133,7 +11184,7 @@ void Plater::priv::schedule_auto_reslice_if_needed()
      if (cfg == nullptr || !cfg->get_bool("auto_slice_after_change"))
          return;
  
@@ -29757,7 +29835,7 @@ index 0b67d1aa3e63ed5a853eca01f114ea0a068fa4cb..b7c3620324c0781f093ecbf1c8a13b3a
          return;
  
      if (model.objects.empty())
-@@ -11174,7 +11216,7 @@ void Plater::priv::trigger_auto_reslice_now()
+@@ -11174,7 +11225,7 @@ void Plater::priv::trigger_auto_reslice_now()
      if (cfg == nullptr || !cfg->get_bool("auto_slice_after_change"))
          return;
  
@@ -29766,7 +29844,7 @@ index 0b67d1aa3e63ed5a853eca01f114ea0a068fa4cb..b7c3620324c0781f093ecbf1c8a13b3a
          return;
  
      if (this->model.objects.empty())
-@@ -12575,6 +12617,12 @@ void Plater::priv::set_current_panel(wxPanel* panel, bool no_slice)
+@@ -12575,6 +12626,12 @@ void Plater::priv::set_current_panel(wxPanel* panel, bool no_slice)
  
      //BBS: add slice logic when switch to preview page
      auto do_reslice = [this, no_slice]() {
@@ -29779,7 +29857,7 @@ index 0b67d1aa3e63ed5a853eca01f114ea0a068fa4cb..b7c3620324c0781f093ecbf1c8a13b3a
              // see: Plater::priv::object_list_changed()
              // FIXME: it may be better to have a single function making this check and let it be called wherever needed
              bool export_in_progress = this->background_process.is_export_scheduled();
-@@ -12651,10 +12699,10 @@ void Plater::priv::set_current_panel(wxPanel* panel, bool no_slice)
+@@ -12651,10 +12708,10 @@ void Plater::priv::set_current_panel(wxPanel* panel, bool no_slice)
  
      // Add sidebar and toolbar collapse logic
      if (panel == view3D || panel == preview) {
@@ -29792,7 +29870,7 @@ index 0b67d1aa3e63ed5a853eca01f114ea0a068fa4cb..b7c3620324c0781f093ecbf1c8a13b3a
              preview->get_canvas3d()->enable_select_plate_toolbar(false);
          } else if (q->using_exported_file() && (q->m_valid_plates_count <= 1)) {
              preview->get_canvas3d()->enable_select_plate_toolbar(false);
-@@ -14028,6 +14076,8 @@ void Plater::priv::on_action_export_to_sdcard_all(SimpleEvent&)
+@@ -14028,6 +14085,8 @@ void Plater::priv::on_action_export_to_sdcard_all(SimpleEvent&)
  //BBS: add plate select logic
  void Plater::priv::on_plate_selected(SimpleEvent&)
  {
@@ -29801,7 +29879,7 @@ index 0b67d1aa3e63ed5a853eca01f114ea0a068fa4cb..b7c3620324c0781f093ecbf1c8a13b3a
      BOOST_LOG_TRIVIAL(debug) << __FUNCTION__ << ":received plate selected event\n" ;
      sidebar->obj_list()->on_plate_selected(partplate_list.get_curr_plate_index());
  }
-@@ -14455,9 +14505,15 @@ void Plater::priv::set_project_name(const wxString& project_name)
+@@ -14455,9 +14514,15 @@ void Plater::priv::set_project_name(const wxString& project_name)
      if (!m_project_name.IsEmpty())
          wxGetApp().mainframe->update_title_colour_after_set_title();
  #else
@@ -29818,7 +29896,7 @@ index 0b67d1aa3e63ed5a853eca01f114ea0a068fa4cb..b7c3620324c0781f093ecbf1c8a13b3a
  }
  
  void Plater::priv::update_title_dirty_status()
-@@ -14475,8 +14531,13 @@ void Plater::priv::update_title_dirty_status()
+@@ -14475,8 +14540,13 @@ void Plater::priv::update_title_dirty_status()
      wxGetApp().mainframe->SetTitle(title);
      wxGetApp().mainframe->update_title_colour_after_set_title();
  #else
@@ -29833,7 +29911,7 @@ index 0b67d1aa3e63ed5a853eca01f114ea0a068fa4cb..b7c3620324c0781f093ecbf1c8a13b3a
  #endif    
  }
  
-@@ -18355,6 +18416,364 @@ void Plater::reload_print()
+@@ -18355,6 +18425,367 @@ void Plater::reload_print()
      p->preview->reload_print();
  }
  
@@ -30053,7 +30131,7 @@ index 0b67d1aa3e63ed5a853eca01f114ea0a068fa4cb..b7c3620324c0781f093ecbf1c8a13b3a
 +#ifdef _WIN32
 +void Plater::open_layer_depot_live_draw()
 +{
-+    if (p->m_stream_dialog_open || p->design_pending || p->m_is_slicing || p->background_process.running() ||
++    if (p->m_live_draw_open || has_layer_depot_stream_window() || p->design_pending || p->m_is_slicing || p->background_process.running() ||
 +        p->background_process.is_export_scheduled()) {
 +        show_error(this, _L("Finish the current plate operation before opening Live Draw."));
 +        return;
@@ -30155,8 +30233,8 @@ index 0b67d1aa3e63ed5a853eca01f114ea0a068fa4cb..b7c3620324c0781f093ecbf1c8a13b3a
 +        BOOST_LOG_TRIVIAL(warning) << "Could not load the Live Draw printer profile mesh: " << error.what();
 +    }
 +
-+    p->m_stream_dialog_open = true;
-+    ScopeGuard reset_dialog_open([this] { p->m_stream_dialog_open = false; });
++    p->m_live_draw_open = true;
++    ScopeGuard reset_dialog_open([this] { p->m_live_draw_open = false; });
 +    try {
 +        show_layer_depot_live_draw(this, settings, profile, [this, bed_min, bed_size, build_height = profile.build_height] {
 +            auto *active = p->partplate_list.get_curr_plate();
@@ -30185,20 +30263,23 @@ index 0b67d1aa3e63ed5a853eca01f114ea0a068fa4cb..b7c3620324c0781f093ecbf1c8a13b3a
 +
 +void Plater::stream_layer_depot_design()
 +{
-+    if (!has_layer_depot_design_preview() || !supports_stream_to_printer() || p->m_stream_dialog_open || p->m_is_slicing || p->background_process.running())
++    if (show_layer_depot_stream_status())
 +        return;
-+    const auto output = p->design_output;
-+    p->m_stream_dialog_open = true;
-+    ScopeGuard reset_dialog_open([this] { p->m_stream_dialog_open = false; });
-+    LayerDepotStreamDialog dialog(this, std::filesystem::path(output->filename.native()), "layer-depot-design.gcode");
-+    dialog.ShowModal();
++    if (!has_layer_depot_design_preview() || !supports_stream_to_printer() || p->m_live_draw_open || p->m_is_slicing || p->background_process.running())
++        return;
++    try {
++        p->open_stream_dialog(p->design_output->filename, "layer-depot-design.gcode");
++    } catch (const std::exception& error) {
++        BOOST_LOG_TRIVIAL(error) << "Preparing Design G-code for streaming failed: " << error.what();
++        show_error(this, _L("Could not prepare Design G-code for streaming. Generate the toolpath again."));
++    }
 +}
 +#endif
 +
  void Plater::refresh_belt_view()
  {
      p->preview->refresh_belt_view();
-@@ -19617,6 +20036,79 @@ void Plater::send_to_printer(bool isall)
+@@ -19617,6 +20048,76 @@ void Plater::send_to_printer(bool isall)
      p->on_action_send_to_printer(isall);
  }
  
@@ -30216,10 +30297,31 @@ index 0b67d1aa3e63ed5a853eca01f114ea0a068fa4cb..b7c3620324c0781f093ecbf1c8a13b3a
 +}
 +
 +#ifdef _WIN32
++bool Plater::has_layer_depot_stream_window() const
++{
++    return p->m_stream_dialog && !p->m_stream_dialog->IsBeingDeleted();
++}
++
++bool Plater::has_active_layer_depot_stream() const
++{
++    return has_layer_depot_stream_window() && p->m_stream_dialog->has_active_usb_operation();
++}
++
++bool Plater::show_layer_depot_stream_status()
++{
++    if (!has_layer_depot_stream_window())
++        return false;
++    auto* dialog = p->m_stream_dialog.get();
++    if (!dialog->IsShown())
++        dialog->Show();
++    dialog->Raise();
++    return true;
++}
++
 +bool Plater::can_stream_to_printer()
 +{
 +    if (!supports_stream_to_printer() || printer_technology() != ptFFF || m_only_gcode || m_exported_file
-+        || p->m_stream_dialog_open || p->background_process.running() || p->m_is_slicing
++        || p->m_live_draw_open || has_layer_depot_stream_window() || p->background_process.running() || p->m_is_slicing
 +        || p->background_process.is_export_scheduled() || get_preview_canvas3D()->is_all_plates_selected())
 +        return false;
 +
@@ -30230,7 +30332,7 @@ index 0b67d1aa3e63ed5a853eca01f114ea0a068fa4cb..b7c3620324c0781f093ecbf1c8a13b3a
 +
 +void Plater::stream_to_printer()
 +{
-+    if (!can_stream_to_printer())
++    if (show_layer_depot_stream_status() || !can_stream_to_printer())
 +        return;
 +
 +    // Apply recent model and preset edits before accessing the existing slice.
@@ -30240,34 +30342,10 @@ index 0b67d1aa3e63ed5a853eca01f114ea0a068fa4cb..b7c3620324c0781f093ecbf1c8a13b3a
 +        return;
 +    }
 +
-+    p->m_stream_dialog_open = true;
-+    ScopeGuard reset_dialog_open([this] { p->m_stream_dialog_open = false; });
-+    const wxString temp_name = wxFileName::CreateTempFileName("layer-depot-stream-");
-+    if (temp_name.empty()) {
-+        show_error(this, _L("Could not create a temporary G-code file."));
-+        return;
-+    }
-+    const fs::path snapshot = into_path(temp_name);
-+    ScopeGuard remove_snapshot([&snapshot] {
-+        boost::system::error_code error;
-+        fs::remove(snapshot, error);
-+    });
-+
 +    try {
 +        PartPlate* plate = p->partplate_list.get_curr_plate();
-+        const fs::path sliced_gcode(plate->get_tmp_gcode_path());
-+        {
-+            wxBusyCursor busy;
-+            if (!fs::is_regular_file(sliced_gcode) || fs::file_size(sliced_gcode) == 0) {
-+                show_error(this, _L("The selected plate's G-code is unavailable. Slice it again before streaming."));
-+                return;
-+            }
-+            // Keep the queued job independent of any subsequent background slicing.
-+            fs::copy_file(sliced_gcode, snapshot, fs::copy_options::overwrite_existing);
-+        }
 +        const wxString name = get_export_gcode_filename(".gcode", true);
-+        LayerDepotStreamDialog dialog(this, std::filesystem::path(snapshot.native()), name);
-+        dialog.ShowModal();
++        p->open_stream_dialog(fs::path(plate->get_tmp_gcode_path()), name);
 +    } catch (const std::exception& error) {
 +        BOOST_LOG_TRIVIAL(error) << "Preparing the selected plate for streaming failed: " << error.what();
 +        show_error(this, _L("Could not prepare the selected plate for streaming."));
@@ -30278,7 +30356,7 @@ index 0b67d1aa3e63ed5a853eca01f114ea0a068fa4cb..b7c3620324c0781f093ecbf1c8a13b3a
  //BBS export gcode 3mf to file
  void Plater::export_gcode_3mf(bool export_all)
  {
-@@ -20829,6 +21321,8 @@ bool Plater::is_multi_extruder_ams_empty()
+@@ -20829,6 +21330,8 @@ bool Plater::is_multi_extruder_ams_empty()
  //BBS: add multiple plate reslice logic
  void Plater::reslice()
  {
@@ -30287,7 +30365,7 @@ index 0b67d1aa3e63ed5a853eca01f114ea0a068fa4cb..b7c3620324c0781f093ecbf1c8a13b3a
      BOOST_LOG_TRIVIAL(info) << __FUNCTION__ << boost::format(", Line %1%: enter, process_completed_with_error=%2%")%__LINE__ %p->process_completed_with_error;
      // There is "invalid data" button instead "slice now"
      if (p->process_completed_with_error == p->partplate_list.get_curr_plate_index())
-@@ -21596,6 +22090,8 @@ void Plater::on_config_change(const DynamicPrintConfig &config)
+@@ -21596,6 +22099,8 @@ void Plater::on_config_change(const DynamicPrintConfig &config)
      bool imex_changed = false;
      //bool print_sequence_changed = false;
      t_config_option_keys diff_keys = p->config->diff(config);
@@ -30296,7 +30374,7 @@ index 0b67d1aa3e63ed5a853eca01f114ea0a068fa4cb..b7c3620324c0781f093ecbf1c8a13b3a
  
      size_t old_nozzle_size = 1, new_nozzle_size = 1;
      auto * opt_old = p->config->option<ConfigOptionFloats>("nozzle_diameter");
-@@ -22357,6 +22853,8 @@ void Plater::changed_objects(const std::vector<size_t>& object_idxs)
+@@ -22357,6 +22862,8 @@ void Plater::changed_objects(const std::vector<size_t>& object_idxs)
      if (object_idxs.empty())
          return;
  
@@ -30305,7 +30383,7 @@ index 0b67d1aa3e63ed5a853eca01f114ea0a068fa4cb..b7c3620324c0781f093ecbf1c8a13b3a
      p->partplate_list.invalidate_exclusion_volume_previews();
  
      for (size_t obj_idx : object_idxs) {
-@@ -23238,6 +23736,7 @@ void Plater::open_platesettings_dialog(wxCommandEvent& evt) {
+@@ -23238,6 +23745,7 @@ void Plater::open_platesettings_dialog(wxCommandEvent& evt) {
          auto bt_sel = dlg.get_bed_type_choice();
          if (old_bed_type != bt_sel) {
              curr_plate->set_bed_type(bt_sel);
@@ -30314,7 +30392,7 @@ index 0b67d1aa3e63ed5a853eca01f114ea0a068fa4cb..b7c3620324c0781f093ecbf1c8a13b3a
              set_plater_dirty(true);
          }
 diff --git a/src/slic3r/GUI/Plater.hpp b/src/slic3r/GUI/Plater.hpp
-index 1b066b964d47f0405cad83d3f2d7469dbb3b8562..7f29ba3a3352a39f955e76ad95cb394494cec9d4 100644
+index 1b066b964d47f0405cad83d3f2d7469dbb3b8562..f2760842b317a0272885b4f64be2f9cac85641f3 100644
 --- a/src/slic3r/GUI/Plater.hpp
 +++ b/src/slic3r/GUI/Plater.hpp
 @@ -95,6 +95,7 @@ namespace UndoRedo {
@@ -30340,12 +30418,15 @@ index 1b066b964d47f0405cad83d3f2d7469dbb3b8562..7f29ba3a3352a39f955e76ad95cb3944
      // Belt printers: re-run the G-code preview conversion so the "designed view" toggle
      // (hotkey B / legend checkbox) takes effect; the back-transform is applied to the
      void refresh_belt_view();
-@@ -626,6 +635,11 @@ public:
+@@ -626,6 +635,14 @@ public:
       * -2: send all gcode to target machine */
      int send_gcode(int plate_idx = -1, Export3mfProgressFn proFn = nullptr);
      void send_gcode_legacy(int plate_idx = -1, Export3mfProgressFn proFn = nullptr);
 +    static bool supports_stream_to_printer();
 +#ifdef _WIN32
++    bool has_layer_depot_stream_window() const;
++    bool has_active_layer_depot_stream() const;
++    bool show_layer_depot_stream_status();
 +    bool can_stream_to_printer();
 +    void stream_to_printer();
 +#endif

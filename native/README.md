@@ -2,7 +2,7 @@
 
 The native preview builds OrcaSlicer v2.5.3 at commit `40c05129f566f3aef354ef4f9a6b3761fc678365` with the changes in `orca-layer-depot.patch`. The Windows x64 build uses Visual Studio's clang-cl, CMake 4.3.0 and Ninja 1.13.2.
 
-Run **Build the native Layer Depot preview** in GitHub Actions. A successful run produces the `Layer-Depot-Native-0.3.8-Windows-x64.zip` archive. Extract it and open **Layer Depot.exe** from the top-level folder. Prepare, Preview, Design and printing run in the Layer Depot window. The version folder includes the upstream license, the source patch and exact build provenance.
+Run **Build the native Layer Depot preview** in GitHub Actions. A successful run produces the `Layer-Depot-Native-0.3.9-Windows-x64.zip` archive. Extract it and open **Layer Depot.exe** from the top-level folder. Prepare, Preview, Design and printing run in the Layer Depot window. The version folder includes the upstream license, the source patch and exact build provenance.
 
 ## Prusa MINI and MINI+ process presets
 
@@ -21,6 +21,8 @@ The settings are adapted from Prusa Research’s AGPL-3.0 PrusaSlicer preset bun
 1. Choose a Prusa MINI-family preset in Orca's printer settings and slice the current plate.
 2. Open the **Print** dropdown and choose **Stream to Printer**. Select the printer's COM port and connect. The dialog checks the firmware identity before enabling **Start print**.
 3. To have your phone control the printer, select **Android Buddy** in the stream dialog. Pair the phone on the same Wi-Fi, then send the sliced job. Start from the phone or enable **Allow start from Windows** in the Android app.
+
+During USB printing, use **Hide** to move the progress window out of the way while you keep editing or slicing. Reopen it with **View → USB Print Status**. Layer Depot streams the G-code saved when you opened the print window, so edits to the current project cannot change that job.
 
 Windows 10 and 11 use their included USB Serial Device driver for the MINI+. The USB dialog identifies a detected MINI+ without an assigned COM port. [Microsoft USB serial driver](https://learn.microsoft.com/en-us/windows-hardware/drivers/usbcon/usb-driver-installation-based-on-compatible-ids) · [Android Buddy APK](https://github.com/heyvian/layer-depot/releases/tag/v0.2.0)
 
@@ -74,4 +76,4 @@ The launcher links its checked-in Windows icon resource. After changing `assets/
 
 The upstream compatibility workflow compiles the portable MINI serial and Design code against the latest stable Orca source. Its fixtures inspect generated XYZ and extrusion moves and validate that a textured tilted tube passes the serial streamer's G-code preflight.
 
-Select **Publish the tested native ZIP as a GitHub preview release** when dispatching the workflow to publish the verified archive as `native-v0.3.8` and make it the current GitHub download. The native launcher checks `native-v` releases, verifies the ZIP's GitHub SHA-256 digest, and stages the newer version directory. Use **Restart to update** in the app once it is ready, or open **Layer Depot.exe** again to start the staged version.
+Select **Publish the tested native ZIP as a GitHub preview release** when dispatching the workflow to publish the verified archive as `native-v0.3.9` and make it the current GitHub download. The native launcher checks `native-v` releases, verifies the ZIP's GitHub SHA-256 digest, and stages the newer version directory. Use **Restart to update** in the app once it is ready, or open **Layer Depot.exe** again to start the staged version.
