@@ -2,7 +2,7 @@
 
 The native preview builds OrcaSlicer v2.5.3 at commit `40c05129f566f3aef354ef4f9a6b3761fc678365` with the changes in `orca-layer-depot.patch`. The Windows x64 build uses Visual Studio's clang-cl, CMake 4.3.0 and Ninja 1.13.2.
 
-Run **Build the native Layer Depot preview** in GitHub Actions. A successful run produces the `Layer-Depot-Native-0.3.1-Windows-x64.zip` archive. Extract it and open **Layer Depot.exe** from the top-level folder. The launcher uses `versions/0.3.1/orca-slicer.exe` and its adjacent OrcaSlicer resources. The version folder includes the upstream license, the source patch and exact build provenance.
+Run **Build the native Layer Depot preview** in GitHub Actions. A successful run produces the `Layer-Depot-Native-0.3.2-Windows-x64.zip` archive. Extract it and open **Layer Depot.exe** from the top-level folder. The launcher uses `versions/0.3.2/orca-slicer.exe` and its adjacent OrcaSlicer resources. The version folder includes the upstream license, the source patch and exact build provenance.
 
 ## Stream a plate
 
@@ -23,6 +23,25 @@ Design checks the build bounds, permitted slope, Z speed, volumetric flow and cl
 
 The tube workflow draws on curved fixed-axis FFF and explicit nonplanar toolpaths. Lithophanes and Orca's Fuzzy Skin settings show how brightness, surface displacement and extrusion can control texture. MIT's DefeXtiles explores textile effects made by FDM. [CurviSlicer](https://doi.org/10.1145/3306346.3323022) · [FullControl nonplanar spacer](https://github.com/FullControlXYZ/fullcontrol/blob/master/models/nonplanar_spacer.ipynb) · [Lithophanes](https://pmc.ncbi.nlm.nih.gov/articles/PMC9385137/) · [OrcaSlicer Fuzzy Skin](https://github.com/OrcaSlicer/OrcaSlicer/blob/v2.5.3/src/libslic3r/PrintConfig.cpp#L4272-L4350) · [MIT DefeXtiles](https://www.media.mit.edu/projects/defextiles/overview/)
 
+## Live Draw on Windows
+
+With a stock Prusa MINI preset selected, open **Design → Live Draw**. Start in Practice to learn the controls. For physical drawing, clear the bed, check the nozzle and filament preset, connect to the MINI+ COM port, and choose **Arm live printing**. The printer homes, levels the mesh, and heats using the selected profile. Keep the printer in sight while drawing.
+
+| Input | Effect |
+| --- | --- |
+| Mouse or tablet pen | Moves the toolhead relative to the pointer while the drawing area has focus |
+| Hold left click or **Shift** | Deposits material while moving. Shift also works with keyboard-only drawing |
+| **W A S D** or arrows | Adds movement in the active view. In an elevation, up and down move Z |
+| **R / F** | Raises and lowers Z in plan. In an elevation, moves toward and away from the camera |
+| **1 / 2 / 3 / 4 / 5** | Top, north, east, south, and west views |
+| **Space** | Enables or disables extrusion. Releasing the pen or turning extrusion off requests a small retraction |
+| **Low / Medium / High** and hold **Q / E** | Sets the base bead size and trims it down or up while held |
+| **Finish and cool** or **Esc** | Finish drains movement and switches off heat. While armed, Esc requests an emergency stop |
+
+The trace shows completed extrusion and marks the one move currently sent to the printer. Motion is capped, and extrusion scales with the distance actually moved. When the drawing area loses focus, it clears new input and retracts after any in-flight step. Live Draw ends after 90 seconds without motion.
+
+Live Draw checks local support and clearance against recorded deposits. Use travel mode to lift over a previous stroke and to jog in Z. A supported ramp can add Z while extruding. The toolhead model cannot see clips, previously printed objects, or loose filament. If USB drops or the stop cannot be confirmed, use the printer controls to stop it and turn off its heaters.
+
 ## MINI+ performance and firmware
 
 Select the stock **Prusa MINI** preset for standard settings or **Prusa MINIIS** for Input Shaper settings. Match the preset to the installed nozzle. Prusa introduced stable Input Shaper and Pressure Advance support for the MINI and MINI+ in firmware 5.1.0. Layer Depot verifies that the connected printer reports Input Shaper support before streaming a job that requires it. The presets retain their Orca motion limits. [Prusa firmware 5.1.0](https://github.com/prusa3d/Prusa-Firmware-Buddy/releases/tag/v5.1.0)
@@ -37,4 +56,4 @@ The preview build runs the native unit suite, checks the installed executable's 
 
 The upstream compatibility workflow compiles the portable MINI serial and Design code against the latest stable Orca source. Its fixtures inspect generated XYZ and extrusion moves and validate that a textured tilted tube passes the serial streamer's G-code preflight.
 
-Select **Publish the tested native ZIP as a GitHub preview release** when dispatching the workflow to publish the verified archive as `native-v0.3.1`. The native launcher checks `native-v` releases, verifies the ZIP's GitHub SHA-256 digest, and stages the newer version directory. Use **Restart to update** in the app once it is ready, or open **Layer Depot.exe** again to start the staged version.
+Select **Publish the tested native ZIP as a GitHub preview release** when dispatching the workflow to publish the verified archive as `native-v0.3.2`. The native launcher checks `native-v` releases, verifies the ZIP's GitHub SHA-256 digest, and stages the newer version directory. Use **Restart to update** in the app once it is ready, or open **Layer Depot.exe** again to start the staged version.

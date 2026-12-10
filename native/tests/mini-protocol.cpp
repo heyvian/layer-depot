@@ -15,6 +15,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -45,6 +46,7 @@ struct Fake : Transport {
     void ack(const std::string &line)
     {
         if (line == "M115") reply(mini + "\r\nCap:EMERGENCY_PARSER:0\r\nok\n");
+        else if (line == "M114") reply("X:90.00 Y:90.00 Z:0.20 E:0.00 Count X:900 Y:900 Z:80\r\nok\n");
         else reply("ok\n");
     }
 
@@ -257,6 +259,115 @@ int main(int argc, char **argv)
         assert(active.get().find("Emergency stop requested") != std::string::npos);
         assert(fake->dead);
         assert(fake->sent.size() == 4 && fake->sent.back() == "M112");
+    }
+
+    std::cerr << "live drawing arming, motion pacing, retraction and cleanup\n";
+    {
+        auto port = std::make_unique<Fake>();
+        auto *fake = port.get();
+        std::atomic<bool> wait_for_live_drain{false};
+        fake->answer = [&](Fake &self, const auto &line) {
+            if (line.find(" M400*") == std::string::npos || !wait_for_live_drain.exchange(false)) self.ack(line);
+        };
+        Session printer(std::move(port));
+        assert(failure([&] { printer.begin_live(); }).find("Identify") != std::string::npos);
+        assert(fake->sent.empty());
+        printer.identify();
+        const auto start = printer.begin_live();
+        assert(start.x == 90 && start.y == 90 && start.z == 0.2);
+        assert(fake->sent.back() == "M114");
+        assert(fake->sent[fake->sent.size() - 2].find(" M400*") != std::string::npos);
+        assert(failure([&] { printer.print(job); }).find("Finish the current Live Draw") != std::string::npos);
+        const auto before_move = fake->sent.size();
+        assert(failure([&] { printer.live_move({92, 90, .2}, 600, 0.0); }).find("too long") != std::string::npos);
+        assert(failure([&] { printer.live_move(start, 600, .02); }).find("in place") != std::string::npos);
+        assert(failure([&] { printer.live_move({90.6, 90, .2}, 600, .3); }).find("extrusion does not fit") != std::string::npos);
+        assert(fake->sent.size() == before_move);
+
+        wait_for_live_drain = true;
+        auto moving = std::async(std::launch::async, [&] { printer.live_move({90.6, 90, .2}, 600, .02); });
+        assert(fake->wait_for_wire(before_move + 2));
+        assert(moving.wait_for(20ms) == std::future_status::timeout);
+        {
+            std::lock_guard access(fake->lock);
+            assert(fake->sent[before_move].find(" G1 X90.600 Y90.000 Z0.200 E0.020000 F480*") != std::string::npos);
+            assert(fake->sent[before_move + 1].find(" M400*") != std::string::npos);
+        }
+        fake->reply("ok\n");
+        assert(moving.wait_for(2s) == std::future_status::ready);
+        moving.get();
+
+        printer.live_pen_up();
+        const auto released = fake->sent.size();
+        assert(fake->sent[released - 2].find(" G1 E-0.800 F1200*") != std::string::npos);
+        printer.live_pen_up();
+        assert(fake->sent.size() == released);
+        printer.live_move({91.2, 90, .2}, 720, 0.0);
+        assert(fake->sent[released].find(" G1 X91.200 Y90.000 Z0.200 F720*") != std::string::npos);
+        printer.live_move({91.8, 90, .2}, 600, .02);
+        assert(fake->sent[released + 2].find(" G1 E0.800 F1200*") != std::string::npos);
+        printer.finish_live();
+        assert(fake->sent[fake->sent.size() - 5].find(" M400*") != std::string::npos);
+        assert(fake->sent[fake->sent.size() - 4].find(" M104 S0*") != std::string::npos);
+        assert(fake->sent[fake->sent.size() - 3].find(" M140 S0*") != std::string::npos);
+        assert(fake->sent.back().find(" M84*") != std::string::npos);
+        assert(!fake->dead);
+        printer.print(job);
+    }
+
+    std::cerr << "live drawing refuses an unconfirmed arming location\n";
+    {
+        auto port = std::make_unique<Fake>();
+        auto *fake = port.get();
+        fake->answer = [](Fake &self, const auto &line) {
+            if (line == "M114") self.reply("X:92.00 Y:90.00 Z:0.20 E:0.00\nok\n");
+            else if (line != "M112") self.ack(line);
+        };
+        Session printer(std::move(port));
+        printer.identify();
+        assert(failure([&] { printer.begin_live(); }).find("confirm its Live Draw start position") != std::string::npos);
+        assert(fake->dead && fake->sent.back() == "M112");
+    }
+
+    std::cerr << "live drawing keepalive leaves axes stationary and expired positions are refused\n";
+    {
+        auto port = std::make_unique<Fake>();
+        auto *fake = port.get();
+        fake->answer = [](Fake &self, const auto &line) { if (line != "M112") self.ack(line); };
+        Session printer(std::move(port));
+        printer.identify();
+        printer.begin_live();
+        const auto armed = fake->sent.size();
+        printer.live_keepalive();
+        assert(fake->sent.size() == armed);
+        std::this_thread::sleep_for(1050ms);
+        printer.live_keepalive();
+        assert(fake->sent.back().find(" G4 P60*") != std::string::npos);
+        std::this_thread::sleep_for(4050ms);
+        assert(failure([&] { printer.live_move({90.6, 90, .2}, 600, .02); }).find("activity window") != std::string::npos);
+        assert(fake->sent.size() == armed + 2);
+        assert(fake->dead && fake->sent.back() == "M112");
+    }
+
+    std::cerr << "emergency stop interrupts live arming while waiting for heat\n";
+    {
+        auto port = std::make_unique<Fake>();
+        auto *fake = port.get();
+        std::promise<void> heating;
+        auto waiting = heating.get_future();
+        fake->answer = [&](Fake &self, const auto &line) {
+            if (line.find(" M109 R170*") != std::string::npos) heating.set_value();
+            else if (line != "M112") self.ack(line);
+        };
+        Session printer(std::move(port));
+        printer.identify();
+        auto arming = std::async(std::launch::async, [&] { return failure([&] { printer.begin_live(); }); });
+        assert(waiting.wait_for(2s) == std::future_status::ready);
+        printer.emergency_stop();
+        assert(arming.wait_for(2s) == std::future_status::ready);
+        assert(arming.get().find("Emergency stop requested") != std::string::npos);
+        assert(fake->dead && fake->sent.back() == "M112");
+        assert(fake->sent[fake->sent.size() - 2].find(" M109 R170*") != std::string::npos);
     }
     std::cout << "Native MINI serial smoke tests passed.\n";
 }
