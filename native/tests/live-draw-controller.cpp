@@ -12,6 +12,13 @@ int main()
     assert(draw.snapshot().phase == Phase::practice);
     assert(draw.snapshot().position.z == 0.20);
 
+    MotionInput aim;
+    aim.relative_view_x_mm = 1;
+    draw.update(aim, 0.02);
+    assert(draw.snapshot().target.x > draw.snapshot().position.x);
+    assert(draw.snapshot().position.x == 90);
+    draw.suspend();
+
     MotionInput input;
     input.keyboard_view_x = 1;
     input.relative_view_y_mm = 1;
@@ -56,5 +63,16 @@ int main()
     draw.reset_practice();
     assert(draw.trace().empty());
     assert(draw.snapshot().position.z == 0.20);
-    std::cout << "Live Draw practice, combined inputs, focus suspension and unsupported ink checks passed.\n";
+
+    PrinterProfile ender;
+    ender.name = "Creality Ender-3";
+    ender.width = 220;
+    ender.depth = 220;
+    ender.max_z = 250;
+    ender.can_connect = false;
+    Controller other({}, ender);
+    assert(other.snapshot().position.x == 110 && other.snapshot().position.y == 110);
+    other.connect("COM1");
+    assert(other.snapshot().phase == Phase::practice);
+    std::cout << "Live Draw practice, predicted ghost, profile plate, focus suspension and unsupported ink checks passed.\n";
 }

@@ -80,9 +80,13 @@ jobs:
           flags=(-O2 -std=c++17 -Wall -Wextra -Wpedantic -Werror -pthread -I "$gui")
           g++ "${flags[@]}" native/tests/live-draw-motion.cpp "$gui/LayerDepotLiveDrawMotion.cpp" -o "$fixture_dir/motion"
           "$fixture_dir/motion"
-          g++ "${flags[@]}" native/tests/live-draw-safety.cpp "$gui/LayerDepotLiveDrawSafety.cpp" -o "$fixture_dir/safety"
+          g++ "${flags[@]}" native/tests/live-draw-reference.cpp "$gui/LayerDepotLiveDrawReference.cpp" -o "$fixture_dir/reference"
+          "$fixture_dir/reference"
+          g++ "${flags[@]}" native/tests/live-draw-safety.cpp "$gui/LayerDepotLiveDrawSafety.cpp" \
+            "$gui/LayerDepotLiveDrawReference.cpp" -o "$fixture_dir/safety"
           "$fixture_dir/safety"
           g++ "${flags[@]}" native/tests/live-draw-controller.cpp \
             "$gui/LayerDepotLiveDrawMotion.cpp" "$gui/LayerDepotLiveDrawSafety.cpp" \
+            "$gui/LayerDepotLiveDrawReference.cpp" \
             "$gui/LayerDepotLiveDrawController.cpp" "$gui/LayerDepotMiniSerial.cpp" -o "$fixture_dir/controller"
           "$fixture_dir/controller"

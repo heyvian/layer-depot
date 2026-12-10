@@ -20,7 +20,7 @@ concurrency:
   queue: max
 
 env:
-  LAYER_DEPOT_NATIVE_VERSION: '0.3.2'
+  LAYER_DEPOT_NATIVE_VERSION: '0.3.3'
   ORCA_TAG: v2.5.3
   ORCA_COMMIT: 40c05129f566f3aef354ef4f9a6b3761fc678365
   ORCA_CMAKE: '4.3.0'
@@ -334,6 +334,7 @@ jobs:
           - Choose **Android Buddy** in the stream dialog to send a job to a paired phone connected to the printer over USB.
           - Switch to **Design** from the Prepare tab to generate tilted tubes or modify a placed model's outer wall. Combine image-driven relief, flow and gaps with fuzzy or woven textures. Review the toolpath in **Preview**, then choose **Stream to Printer** or **Export G-code**.
           - Open **Design → Live Draw** to practice or draw directly on an armed MINI+ over COM. Use a mouse or tablet and keyboard jogs in plan or elevation.
+          - Import geometry in Live Draw or use a model already placed on the build plate. The print-head ghost follows your drawing target. Load a nozzle-aligned head model for the selected printer preset.
           - Layer Depot stages updates in the background and offers **Restart to update** when ready.
           EOF
             gh release create "$tag" --verify-tag --draft --prerelease --latest=false --title "Layer Depot Native $NATIVE_VERSION Preview" \

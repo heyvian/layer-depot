@@ -1,5 +1,7 @@
 #include "LayerDepotMiniSerial.hpp"
 
+#include <algorithm>
+#include <array>
 #include <atomic>
 #include <cassert>
 #include <chrono>
@@ -327,6 +329,79 @@ int main(int argc, char **argv)
         printer.identify();
         assert(failure([&] { printer.begin_live(); }).find("confirm its Live Draw start position") != std::string::npos);
         assert(fake->dead && fake->sent.back() == "M112");
+    }
+
+    std::cerr << "live drawing parks and cools before part placement, then heats without moving\n";
+    for (const bool confirm : {false, true}) {
+        auto port = std::make_unique<Fake>();
+        auto *fake = port.get();
+        unsigned positions = 0;
+        unsigned temperatures = 0;
+        fake->answer = [&](Fake &self, const auto &line) {
+            if (line == "M114") {
+                if (++positions == 1) self.reply("X:145.00 Y:11.00 Z:4.00 E:0.00\nok\n");
+                else self.reply("X:24.13 Y:45.00 Z:25.00 E:0.00 Count X:24 Y:45 Z:25\nok\n");
+            } else if (line == "M105") {
+                const std::array<const char *, 3> responses{
+                    "ok T:128.2 /0.0 B:60.0 /60.0 @:0\r\n",
+                    "ok T:49.9 /0.0 B:60.0 /60.0 @:0\r\n",
+                    "ok T:214.9 /215.0 B:60.0 /60.0 @:26\r\n"
+                };
+                self.reply(responses.at(temperatures++));
+            } else {
+                self.ack(line);
+            }
+        };
+        Session printer(std::move(port));
+        printer.identify();
+        LiveSettings settings;
+        settings.placement_park = LivePoint{24.1262, 45.0, 41.0};
+        assert(failure([&] { printer.begin_live(settings); }).find("placement park") != std::string::npos);
+        assert(fake->sent.size() == 1);
+        settings.placement_park->z = 25.0;
+        const auto parked = printer.begin_live(settings);
+        assert(parked.x == 24.126 && parked.y == 45.0 && parked.z == 25.0);
+        assert(positions == 2 && temperatures == 2 && fake->sent.back() == "M114");
+        const auto find = [&](std::string_view command) {
+            return std::find_if(fake->sent.cbegin(), fake->sent.cend(), [&](const std::string &line) {
+                return line.find(command) != std::string::npos;
+            });
+        };
+        assert(find(" G29*") < find(" G1 Z25.000 F120*"));
+        assert(find(" G1 Z25.000 F120*") < find(" G1 X24.126 Y45.000 F720*"));
+        assert(find(" G1 X24.126 Y45.000 F720*") < find(" M400*"));
+        assert(find(" M400*") < find(" M104 S0*") && find(" M104 S0*") < find("M105"));
+        assert(find("M105") < find(" G4 P1000*") && find(" G4 P1000*") != fake->sent.end());
+        assert(find(" M109 R215*") == fake->sent.end() && find(" M140 S0*") == fake->sent.end());
+        const auto arming_done = fake->sent.size();
+        assert(failure([&] { printer.live_move({24.7, 45, 25}, 480, .02); }).find("Confirm physical part placement") != std::string::npos);
+        assert(failure([&] { printer.live_pen_up(); }).find("Confirm physical part placement") != std::string::npos);
+        assert(fake->sent.size() == arming_done);
+        if (confirm) {
+            std::this_thread::sleep_for(1050ms);
+            printer.live_keepalive();
+            assert(fake->sent.back().find(" G4 P60*") != std::string::npos);
+            const auto before_confirm = fake->sent.size();
+            printer.confirm_live_part();
+            assert(positions == 4 && temperatures == 3);
+            assert(fake->sent.size() == before_confirm + 5);
+            assert(fake->sent[before_confirm] == "M114");
+            assert(fake->sent[before_confirm + 1].find(" M109 R215*") != std::string::npos);
+            assert(fake->sent[before_confirm + 2] == "M105");
+            assert(fake->sent[before_confirm + 3].find(" G92 E0*") != std::string::npos);
+            assert(fake->sent[before_confirm + 4] == "M114");
+            assert(failure([&] { printer.confirm_live_part(); }).find("not waiting") != std::string::npos);
+            printer.live_move({24.7, 45, 25}, 480, .02);
+        }
+        const auto before_finish = fake->sent.size();
+        printer.finish_live();
+        assert(fake->sent.size() == before_finish + 5);
+        assert(fake->sent[before_finish].find(" M400*") != std::string::npos);
+        assert(fake->sent[before_finish + 1].find(" M104 S0*") != std::string::npos);
+        assert(fake->sent[before_finish + 2].find(" M140 S0*") != std::string::npos);
+        assert(fake->sent[before_finish + 3].find(" M107*") != std::string::npos);
+        assert(fake->sent[before_finish + 4].find(" M84*") != std::string::npos);
+        assert(!fake->dead);
     }
 
     std::cerr << "live drawing keepalive leaves axes stationary and expired positions are refused\n";
