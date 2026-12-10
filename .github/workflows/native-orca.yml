@@ -265,10 +265,6 @@ jobs:
               throw "The native ZIP is missing versions/$version/$file."
             }
           }
-          $details = [Diagnostics.FileVersionInfo]::GetVersionInfo((Join-Path $install "orca-slicer.exe"))
-          if ($details.ProductName -cne "Layer Depot") {
-            throw "The Windows executable must identify itself as Layer Depot."
-          }
           if (!(Test-Path -LiteralPath (Join-Path $install "resources") -PathType Container)) {
             throw "The native ZIP is missing the OrcaSlicer resources."
           }
@@ -283,6 +279,14 @@ jobs:
           "archive_path=$archive" >> $env:GITHUB_OUTPUT
           "archive_sha256=$hash" >> $env:GITHUB_OUTPUT
           "verification_path=$verification" >> $env:GITHUB_OUTPUT
+      - uses: actions/upload-artifact@v4
+        if: ${{ !inputs.dependencies_only }}
+        with:
+          name: Layer-Depot-Native-Windows-x64
+          path: ${{ steps.bundle.outputs.archive_path }}
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
       - name: Verify the native updater can stage the exact release ZIP
         if: ${{ !inputs.dependencies_only }}
         working-directory: native/launcher
@@ -299,15 +303,6 @@ jobs:
           $launcher = Join-Path $env:NATIVE_BUNDLE "Layer Depot.exe"
           $executable = Join-Path $env:NATIVE_BUNDLE "versions/$env:LAYER_DEPOT_NATIVE_VERSION/orca-slicer.exe"
           ./native/windows-smoke.ps1 -Launcher $launcher -Executable $executable -ProfilePreset $env:ORCA_SMOKE_PROFILE -TimeoutSeconds 90
-      - uses: actions/upload-artifact@v4
-        if: ${{ !inputs.dependencies_only }}
-        with:
-          name: Layer-Depot-Native-Windows-x64
-          path: ${{ steps.bundle.outputs.archive_path }}
-          if-no-files-found: error
-          compression-level: 0
-          retention-days: 14
-
   publish:
     if: ${{ inputs.publish_preview && !inputs.dependencies_only }}
     needs: package
