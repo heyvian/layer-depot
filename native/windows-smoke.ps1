@@ -40,6 +40,7 @@ public static class LayerDepotNativeSmoke
     public sealed class Window
     {
         public IntPtr Handle;
+        public uint ProcessId;
         public string Title;
         public string ClassName;
         public int Width;
@@ -48,6 +49,7 @@ public static class LayerDepotNativeSmoke
         public bool Visible;
         public bool Enabled;
         public bool OnScreen;
+        public bool NormalWindow;
         public bool MainFrame;
         public bool BlockingDialog;
     }
@@ -127,14 +129,15 @@ public static class LayerDepotNativeSmoke
         return true;
     }
 
-    public static Window[] WindowsFor(uint process)
+    public static Window[] WindowsFor(uint[] processes)
     {
+        HashSet<uint> included = new HashSet<uint>(processes);
         List<Window> windows = new List<Window>();
         EnumWindows(delegate(IntPtr handle, IntPtr data)
         {
             uint ownerProcess;
             GetWindowThreadProcessId(handle, out ownerProcess);
-            if (ownerProcess != process) return true;
+            if (!included.Contains(ownerProcess)) return true;
 
             Rect rect;
             if (!GetWindowRect(handle, out rect)) return true;
@@ -145,6 +148,7 @@ public static class LayerDepotNativeSmoke
 
             Window item = new Window();
             item.Handle = handle;
+            item.ProcessId = ownerProcess;
             item.Title = title.ToString();
             item.ClassName = name.ToString();
             item.Width = rect.Right - rect.Left;
@@ -161,8 +165,9 @@ public static class LayerDepotNativeSmoke
             uint extendedStyle = unchecked((uint)GetWindowLong(handle, GWL_EXSTYLE));
             bool auxiliaryTitle = IsAuxiliaryTitle(item.Title);
             bool wxFrame = item.ClassName.StartsWith("wxWindow", StringComparison.Ordinal);
-            bool plausibleMainFrame = item.OnScreen && item.Enabled && ownerless && wxFrame && !auxiliaryTitle
-                && (style & WS_THICKFRAME) != 0 && (extendedStyle & WS_EX_TOOLWINDOW) == 0
+            item.NormalWindow = item.OnScreen && ownerless && !auxiliaryTitle && item.ClassName != "#32770"
+                && (extendedStyle & WS_EX_TOOLWINDOW) == 0 && item.Width >= 320 && item.Height >= 240;
+            bool plausibleMainFrame = item.NormalWindow && item.Enabled && wxFrame && (style & WS_THICKFRAME) != 0
                 && item.Width >= 640 && item.Height >= 400;
 
             if (plausibleMainFrame)
@@ -231,6 +236,19 @@ $stderr = Join-Path $smokeDirectory 'stderr.txt'
 $process = $null
 $bootstrap = $null
 $windows = @()
+
+function Get-SmokeDescendants([uint32] $RootId) {
+    # Use a single process snapshot per sample. Only descendants of this launch enter the smoke checks.
+    $snapshot = Get-CimInstance -ClassName Win32_Process -Property ProcessId, ParentProcessId, Name
+    $seen = [Collections.Generic.HashSet[uint32]]::new()
+    [void] $seen.Add($RootId)
+    do {
+        $previousCount = $seen.Count
+        foreach ($entry in $snapshot) {
+            if ($seen.Contains($entry.ParentProcessId) -and $seen.Add($entry.ProcessId)) { $entry }
+        }
+    } while ($seen.Count -gt $previousCount)
+}
 
 function Find-SmokeChild([int] $ParentId) {
     $children = Get-CimInstance -ClassName Win32_Process -Filter "ParentProcessId = $ParentId"
@@ -303,29 +321,50 @@ try {
     } else {
         $process = Start-Process -FilePath $program -WorkingDirectory $appDirectory @arguments
     }
+    $rootId = if ($null -ne $bootstrap) { $bootstrap.Id } else { $process.Id }
+    $orcaImageNames = @([IO.Path]::GetFileName($program), 'orca-slicer.exe', 'OrcaSlicer.exe')
     $watch = [Diagnostics.Stopwatch]::StartNew()
     $candidate = [IntPtr]::Zero
     $candidateSince = 0.0
 
     while ($watch.Elapsed.TotalSeconds -lt $TimeoutSeconds) {
+        $descendants = @(Get-SmokeDescendants $rootId)
         if ($null -eq $process) {
             if ($bootstrap.HasExited -and $bootstrap.ExitCode -ne 0) {
                 throw ('Layer Depot.exe exited before launching the expected native executable. Exit code 0x{0:X8}.' -f $bootstrap.ExitCode)
             }
-            $process = Find-SmokeChild $bootstrap.Id
-            if ($null -eq $process) {
-                Start-Sleep -Milliseconds 300
-                continue
+            $process = Find-SmokeChild $rootId
+            if ($null -ne $process) {
+                Write-Output "Layer Depot.exe launched the expected versioned app (PID $($process.Id))."
             }
-            Write-Output "Layer Depot.exe launched the expected versioned Orca child (PID $($process.Id))."
+        }
+
+        $processIds = @($rootId) + @($descendants | ForEach-Object { $_.ProcessId })
+        if ($null -ne $process) { $processIds += $process.Id }
+        $windows = [LayerDepotNativeSmoke]::WindowsFor([uint32[]] $processIds)
+        $additionalOrca = $descendants | Where-Object {
+            $_.Name -in $orcaImageNames -and ($null -eq $process -or $_.ProcessId -ne $process.Id)
+        } | Select-Object -First 1
+        if ($null -ne $additionalOrca) {
+            throw "The native startup launched an additional Orca process $($additionalOrca.Name) (PID $($additionalOrca.ProcessId))."
+        }
+        $normal = @($windows | Where-Object { $_.NormalWindow })
+        $otherWindow = $normal | Where-Object { $null -eq $process -or $_.ProcessId -ne $process.Id } | Select-Object -First 1
+        if ($null -ne $otherWindow) {
+            throw "The native startup opened a separate app window '$($otherWindow.Title)' (PID $($otherWindow.ProcessId))."
+        }
+        if ($normal.Count -gt 1) {
+            throw "The versioned Layer Depot process opened $($normal.Count) normal app windows."
+        }
+        if ($null -eq $process) {
+            Start-Sleep -Milliseconds 300
+            continue
         }
         if ($process.HasExited) {
             throw ('The native app exited before opening its main window. Exit code 0x{0:X8}.' -f $process.ExitCode)
         }
 
-        $windows = [LayerDepotNativeSmoke]::WindowsFor([uint32] $process.Id)
-        $active = $windows | Where-Object { $_.MainFrame } |
-            Sort-Object -Descending -Property { $_.Width * $_.Height } | Select-Object -First 1
+        $active = $normal | Where-Object { $_.MainFrame -and $_.Title -like '*Layer Depot*' }
         $blocked = $windows | Where-Object { $_.BlockingDialog } | Select-Object -First 1
         if ($null -eq $active -or $null -ne $blocked -or -not [LayerDepotNativeSmoke]::Responds($active.Handle)) {
             $candidate = [IntPtr]::Zero
@@ -333,21 +372,21 @@ try {
             $candidate = $active.Handle
             $candidateSince = $watch.Elapsed.TotalSeconds
         } elseif ($watch.Elapsed.TotalSeconds - $candidateSince -ge 2.0) {
-            Write-Output ('Verified a visible, responsive native Orca main window ({0} x {1}, {2} visible controls, PID {3}).' -f
-                $active.Width, $active.Height, $active.VisibleChildren, $process.Id)
+            Write-Output ('Verified exactly one normal app window, the responsive native Layer Depot frame "{0}" ({1} x {2}, {3} visible controls, PID {4}).' -f
+                $active.Title, $active.Width, $active.Height, $active.VisibleChildren, $process.Id)
             return
         }
         Start-Sleep -Milliseconds 175
     }
     if ($null -eq $process) {
-        throw "Layer Depot.exe did not launch the expected versioned Orca child with the isolated profile within $TimeoutSeconds seconds."
+        throw "Layer Depot.exe did not launch the expected versioned app with the isolated profile within $TimeoutSeconds seconds."
     }
-    throw "The native app did not show a usable main window within $TimeoutSeconds seconds."
+    throw "The native app did not show a single usable Layer Depot main window within $TimeoutSeconds seconds."
 } catch {
     foreach ($window in ($windows | Where-Object { $_.Visible } | Select-Object -First 12)) {
-        Write-Warning ('Observed window "{0}" ({1}, {2} x {3}, enabled={4}, on-screen={5}, visible controls={6}, dialog={7}).' -f
+        Write-Warning ('Observed window "{0}" ({1}, {2} x {3}, enabled={4}, on-screen={5}, visible controls={6}, dialog={7}, PID={8}, normal={9}).' -f
             $window.Title, $window.ClassName, $window.Width, $window.Height, $window.Enabled,
-            $window.OnScreen, $window.VisibleChildren, $window.BlockingDialog)
+            $window.OnScreen, $window.VisibleChildren, $window.BlockingDialog, $window.ProcessId, $window.NormalWindow)
     }
     foreach ($log in @($stdout, $stderr)) {
         if (Test-Path -LiteralPath $log -PathType Leaf) { Get-Content -LiteralPath $log -Tail 12 | Write-Warning }

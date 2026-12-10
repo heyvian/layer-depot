@@ -173,7 +173,7 @@ jobs:
           } finally {
             Get-Content $stdout, $stderr -ErrorAction SilentlyContinue | Select-Object -Last 25
           }
-      - name: Verify the native OrcaSlicer window opens
+      - name: Verify the native Layer Depot window opens
         if: ${{ !inputs.dependencies_only }}
         shell: pwsh
         run: ./native/windows-smoke.ps1 -Executable .orca-native-src/build/OrcaSlicer/orca-slicer.exe -ProfilePreset $env:ORCA_SMOKE_PROFILE -TimeoutSeconds 90
@@ -213,8 +213,18 @@ jobs:
           $null = New-Item -ItemType Directory -Path (Split-Path $versionDirectory)
           Copy-Item -LiteralPath $appDirectory -Destination $versionDirectory -Recurse
 
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} "Microsoft Visual Studio/Installer/vswhere.exe"
+          $installation = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if ($LASTEXITCODE -ne 0 -or !$installation) { throw "Visual Studio with x64 C++ tools is required." }
+          $devShell = Join-Path $installation "Common7/Tools/Launch-VsDevShell.ps1"
+          & $devShell -Arch amd64 -HostArch amd64 -SkipAutomaticLocation
           Push-Location "native/launcher"
           try {
+            $resource = Join-Path $env:RUNNER_TEMP "layer-depot-launcher.res"
+            & rc.exe /nologo /fo $resource layer-depot.rc
+            if ($LASTEXITCODE -ne 0) { throw "Could not compile the Layer Depot launcher icon." }
+            & cvtres.exe /nologo /machine:x64 /out:layer-depot_windows_amd64.syso $resource
+            if ($LASTEXITCODE -ne 0) { throw "Could not link the Layer Depot launcher icon resource." }
             go build -trimpath -buildvcs=false -ldflags "-s -w -H=windowsgui" -o (Join-Path $staging "Layer Depot.exe") .
             if ($LASTEXITCODE -ne 0) { throw "The native Windows launcher build failed." }
           } finally {
@@ -248,6 +258,10 @@ jobs:
               throw "The native ZIP is missing versions/$version/$file."
             }
           }
+          $details = [Diagnostics.FileVersionInfo]::GetVersionInfo((Join-Path $install "orca-slicer.exe"))
+          if ($details.ProductName -cne "Layer Depot") {
+            throw "The Windows executable must identify itself as Layer Depot."
+          }
           if (!(Test-Path -LiteralPath (Join-Path $install "resources") -PathType Container)) {
             throw "The native ZIP is missing the OrcaSlicer resources."
           }
@@ -264,7 +278,7 @@ jobs:
           LAYER_DEPOT_TEST_ARCHIVE: ${{ steps.bundle.outputs.archive_path }}
           LAYER_DEPOT_TEST_VERSION: ${{ steps.bundle.outputs.version }}
         run: go test -run '^TestReleaseArchiveFixture$' -count=1
-      - name: Verify the exact ZIP launcher opens its versioned Orca window
+      - name: Verify the exact ZIP opens one Layer Depot window
         if: ${{ !inputs.dependencies_only }}
         shell: pwsh
         env:
@@ -328,7 +342,7 @@ jobs:
           else
             notes=$(mktemp)
             cat > "$notes" <<EOF
-          Windows x64 preview based on OrcaSlicer $ORCA_TAG. Extract the ZIP and open **Layer Depot.exe**.
+          Layer Depot is one native Windows slicer built from OrcaSlicer $ORCA_TAG. Extract the full ZIP and open **Layer Depot.exe** for Prepare, Preview, USB streaming and Design in the same window.
 
           - Slice with a Prusa MINI-family preset and choose **Print → Stream to Printer**. Windows 10 and 11 use their built-in USB Serial Device driver. The connection dialog checks when Windows sees a MINI+ without a COM port.
           - Choose **Android Buddy** in the stream dialog to send a job to a paired phone connected to the printer over USB.

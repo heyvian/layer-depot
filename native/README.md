@@ -2,7 +2,7 @@
 
 The native preview builds OrcaSlicer v2.5.3 at commit `40c05129f566f3aef354ef4f9a6b3761fc678365` with the changes in `orca-layer-depot.patch`. The Windows x64 build uses Visual Studio's clang-cl, CMake 4.3.0 and Ninja 1.13.2.
 
-Run **Build the native Layer Depot preview** in GitHub Actions. A successful run produces the `Layer-Depot-Native-0.3.3-Windows-x64.zip` archive. Extract it and open **Layer Depot.exe** from the top-level folder. The launcher uses `versions/0.3.3/orca-slicer.exe` and its adjacent OrcaSlicer resources. The version folder includes the upstream license, the source patch and exact build provenance.
+Run **Build the native Layer Depot preview** in GitHub Actions. A successful run produces the `Layer-Depot-Native-0.3.3-Windows-x64.zip` archive. Extract it and open **Layer Depot.exe** from the top-level folder. Prepare, Preview, Design and printing run in the Layer Depot window. The version folder includes the upstream license, the source patch and exact build provenance.
 
 ## Stream a plate
 
@@ -56,7 +56,7 @@ With a MINI preset selected, open **Help → Prusa MINI+ setup** for profile and
 
 The **Build and cache the Windows x64 dependencies** option prepares the dependency cache for the app build. At this exact upstream revision, the upstream Windows x64 job spent 57 minutes building dependencies, 70 minutes compiling Orca and its tests, and 6 minutes running tests. A cache hit can skip the dependency compile. Runner speed, downloads, and the compiler object cache affect subsequent timings.
 
-The preview build runs the native unit suite, checks the installed executable's slicing help, and verifies that the extracted ZIP's launcher opens the expected versioned OrcaSlicer window. It also tests that the updater can stage the exact release ZIP. Printing over USB and Android still needs a trial with a physical Prusa MINI+.
+The preview build runs the native unit suite, checks the installed executable's slicing help, and verifies that the extracted ZIP opens one responsive Layer Depot main window. It also tests that the updater can stage the exact release ZIP. Printing over USB and Android still needs a trial with a physical Prusa MINI+.
 
 The upstream compatibility workflow compiles the portable MINI serial and Design code against the latest stable Orca source. Its fixtures inspect generated XYZ and extrusion moves and validate that a textured tilted tube passes the serial streamer's G-code preflight.
 

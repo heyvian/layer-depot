@@ -1,11 +1,6 @@
-name: Build and release Layer Depot
+name: Build the legacy Electron archive
 
 on:
-  push:
-    branches: [main]
-    tags: ['v[0-9]*']
-  schedule:
-    - cron: '23 7 * * 1'
   workflow_dispatch:
     inputs:
       upstream_latest:
@@ -20,7 +15,7 @@ jobs:
   package:
     runs-on: windows-latest
     env:
-      ORCA_BUILD: ${{ (github.event_name == 'schedule' || inputs.upstream_latest) && 'latest' || 'pinned' }}
+      ORCA_BUILD: ${{ inputs.upstream_latest && 'latest' || 'pinned' }}
       ELECTRON_BUILDER_COMPRESSION_LEVEL: '1'
     steps:
       - uses: actions/checkout@v6

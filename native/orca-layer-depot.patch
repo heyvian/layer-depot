@@ -32,6 +32,364 @@ index a6ad37024ab9a356e06ee6b2bee8bcfdf97238fe..21fc56160a7e48b5a1b6bb7542c9ccdb
  src/slic3r/GUI/HttpServer.cpp
  src/slic3r/GUI/Plater.hpp
  src/slic3r/GUI/PostProcessor.cpp
+diff --git a/resources/images/LayerDepot.ico b/resources/images/LayerDepot.ico
+new file mode 100644
+index 0000000000000000000000000000000000000000..3c871aba6d06d3bc58b9142a5d93dd822f430a60
+GIT binary patch
+literal 106972
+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
+
+literal 0
+HcmV?d00001
+
+diff --git a/resources/images/layer-depot.svg b/resources/images/layer-depot.svg
+new file mode 100644
+index 0000000000000000000000000000000000000000..8737292b218e62c258bb325402a0afe732f8bd2d
+--- /dev/null
++++ b/resources/images/layer-depot.svg
+@@ -0,0 +1,7 @@
++<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40">
++  <rect width="40" height="40" rx="10" fill="#bb4925"/>
++  <g fill="none" stroke="#fff8ef" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">
++    <path d="m10 16 10-5.5L30 16l-10 5.5z"/>
++    <path d="m10 20.5 10 5.5 10-5.5M10 25l10 5.5L30 25"/>
++  </g>
++</svg>
 diff --git a/resources/layer-depot/toolheads/creality-ender-3.LICENSE b/resources/layer-depot/toolheads/creality-ender-3.LICENSE
 new file mode 100644
 index 0000000000000000000000000000000000000000..94a9ed024d3859793618152ea559a168bbcbb5e2
@@ -12733,6 +13091,599 @@ index 0000000000000000000000000000000000000000..76a48c133897b4b196ebad2b1ab062a8
 +
 +if __name__ == "__main__":
 +    main()
+diff --git a/resources/web/guide/0/index.html b/resources/web/guide/0/index.html
+index c379078db5fe0883910ab87e0c3e7c37e5a22594..6d6e4b58184461d45ecd633afb0920a11b9a9213 100644
+--- a/resources/web/guide/0/index.html
++++ b/resources/web/guide/0/index.html
+@@ -3,7 +3,8 @@
+ <head>
+ <meta charset="utf-8">
+ <meta http-equiv="Cache-Control" content="max-age=7200" />
+-<title>loading</title>
++<title>Layer Depot Setup</title>
++<link rel="stylesheet" type="text/css" href="../../include/global.css" />
+ <link rel="stylesheet" type="text/css" href="../css/common.css" />	
+ <link rel="stylesheet" type="text/css" href="load.css" />
+ <link rel="stylesheet" type="text/css" href="../css/dark.css" />	
+@@ -16,8 +17,8 @@
+ </head>
+ <body onLoad="OnInit()">
+ 	<div id="LoadBlock">
+-		<img id="LoadingSvg" src="loading.svg" />
++		<img id="LoadingSvg" src="loading.svg" width="24" height="24" alt="">
+ 		<div id="LoadTip" data-i18n="loading">Loading…</div>
+ 	</div>
+ </body>
+-</html>
+\ No newline at end of file
++</html>
+diff --git a/resources/web/guide/0/load.css b/resources/web/guide/0/load.css
+index 04f62957f1e38a39d607d9c66ea1dcca95ff0018..c597a93d3aabf227a359a32e4529a7288344a46d 100644
+--- a/resources/web/guide/0/load.css
++++ b/resources/web/guide/0/load.css
+@@ -25,12 +25,11 @@ body
+ {
+ 	animation: rotate 1.2s infinite linear;
+ 	margin-right: 8px;
+-	height: 120%;
+ }
+ 
+ #LoadTip
+ {
+ 	font-size: 15px;
+ 	font-weight: 700;
+-	color: #009688;
+-}
+\ No newline at end of file
++	color: var(--main-color-fixed);
++}
+diff --git a/resources/web/guide/0/loading.svg b/resources/web/guide/0/loading.svg
+index 0526e76bc8589be184d0ae756a00adda8a8abeb5..06dbeef76a26ebfb85ac1698fd23e37887ded186 100644
+--- a/resources/web/guide/0/loading.svg
++++ b/resources/web/guide/0/loading.svg
+@@ -2,8 +2,8 @@
+ <path fill-rule="evenodd" clip-rule="evenodd" d="M11 19.2742C11 19.675 11.3555 20 11.7941 20C16.3261 20 20 16.6421 20 12.5C20 8.35786 16.3261 5 11.7941 5C11.3555 5 11 5.32496 11 5.72581C11 6.12666 11.3555 6.45161 11.7941 6.45161C15.4489 6.45161 18.4118 9.15957 18.4118 12.5C18.4118 15.8404 15.4489 18.5484 11.7941 18.5484C11.3555 18.5484 11 18.8733 11 19.2742Z" fill="url(#paint0_linear_2417_1599)"/>
+ <defs>
+ <linearGradient id="paint0_linear_2417_1599" x1="11.9338" y1="19.2801" x2="11" y2="5.79458" gradientUnits="userSpaceOnUse">
+-<stop stop-color="#009688"/>
+-<stop offset="1" stop-color="#009688" stop-opacity="0"/>
++<stop stop-color="#bb4925"/>
++<stop offset="1" stop-color="#bb4925" stop-opacity="0"/>
+ </linearGradient>
+ </defs>
+ </svg>
+diff --git a/resources/web/guide/1/1.css b/resources/web/guide/1/1.css
+index 941ab77b2b8076b1d51f92aebe963f9638a27cd9..22e2619c487047016065bc6c8ae810d76ecfa77f 100644
+--- a/resources/web/guide/1/1.css
++++ b/resources/web/guide/1/1.css
+@@ -1,41 +1,37 @@
+-html
+-{
+-	background-color: #fff;
+-}
+-
+ body
+ {
+-	text-align:center;
+-	padding-top: 10%;
++	box-sizing: border-box;
++	justify-content: center;
++	align-items: center;
++	gap: 16px;
++	padding: 32px;
++	text-align: center;
+ 	overflow: auto;
+ }
+ 
+ #SlicerIcon
+ {
+-
++	flex-shrink: 0;
+ }
+ 
+ #Title
+ {
+-	height:20mm;
+-	line-height: 20mm;
+-	font-size: 6mm;
+-	color: #009688;
++	height: auto;
++	font-size: 32px;
++	line-height: 1.2;
++	color: var(--fg-color-text);
+ }
+ 
+ #STip
+ {
+-	padding:0mm 20mm;
+-	height: 15%;
+-}
+-
+-#BtnArea
+-{
+-	align-items: center;
++	max-width: 32em;
++	color: var(--fg-color-label);
+ }
+ 
+ #StartBtn
+ {
+ 	display: inline-block;
+-    text-decoration:none;	
++	margin: 8px 0 0;
++	border-radius: 8px;
++	text-decoration: none;
+ }
+diff --git a/resources/web/guide/1/1.js b/resources/web/guide/1/1.js
+index cf2e831f9c2897f9041cf9103823cb296e22ae6e..a4500d6b38547b4bf047571058a1fa6a741ef98f 100644
+--- a/resources/web/guide/1/1.js
++++ b/resources/web/guide/1/1.js
+@@ -1,5 +1,10 @@
+ 
+-function OnStart()
++function OnWelcomeInit()
+ {
+-	window.location.href="../2/index.html"+"?"+GetGetStr();
+-}
+\ No newline at end of file
++	// The host supplies Orca's localized welcome strings, including its product name.
++	TranslatePage();
++	for (const id of ["Title", "STip"]) {
++		const element = document.getElementById(id);
++		element.textContent = element.textContent.replace(/\bOrca[\s-]*Slicer/gi, "Layer Depot");
++	}
++}
+diff --git a/resources/web/guide/1/index.html b/resources/web/guide/1/index.html
+index 521193706c99ed66c2f4d4470aa1375c0a68bc58..a59fc67549c32f237139cf78b8cc3d05dd4da00d 100644
+--- a/resources/web/guide/1/index.html
++++ b/resources/web/guide/1/index.html
+@@ -3,7 +3,7 @@
+ <head>
+ <meta charset="utf-8">
+ <meta http-equiv="Cache-Control" content="max-age=7200" />
+-<title>引导_P1</title>
++<title>Layer Depot Setup</title>
+ <link rel="stylesheet" type="text/css" href="../../include/global.css" />	<!-- ORCA One for all-->
+ <link rel="stylesheet" type="text/css" href="../css/common.css" />	
+ <link rel="stylesheet" type="text/css" href="../css/dark.css" />		
+@@ -12,13 +12,12 @@
+ <script type="text/javascript" src="../../include/i18n.js"></script>	
+ <script type="text/javascript" src="../js/globalapi.js"></script>	
+ <script type="text/javascript" src="../js/common.js"></script>
++<script type="text/javascript" src="1.js"></script>
+ </head>
+-<body onLoad="TranslatePage()">
+-	<div id="SlicerIcon" style="text-align: center;">
+-		<img src="../../image/logo.png"/>
+-	</div>
+-	<div id="Title" data-i18n="welcome">Welcome to Orca Slicer</div>
+-	<div id="STip" data-i18n="setup_intro">Orca Slicer will be set up in several steps. Let's start!</div>
++<body onLoad="OnWelcomeInit()">
++	<img id="SlicerIcon" src="../../image/layer-depot.svg" width="76" height="76" alt="">
++	<h1 id="Title" data-i18n="welcome">Welcome to Layer Depot</h1>
++	<div id="STip" data-i18n="setup_intro">Layer Depot will be set up in several steps. Let's start!</div>
+ 	<div id="BtnArea">
+ 	    <a id="StartBtn" class="ButtonStyleConfirm ButtonTypeChoice" href="../11/index.html" data-i18n="get_started">Get Started</a>
+ 	</div>
+diff --git a/resources/web/guide/11/11.css b/resources/web/guide/11/11.css
+index 9331c1dd5557a7916af207ca02fcdbc2572af7c4..54036be8a52c508d8fcb10ea496ce3f3387609ec 100644
+--- a/resources/web/guide/11/11.css
++++ b/resources/web/guide/11/11.css
+@@ -38,20 +38,20 @@
+ 
+ .RegionItem:hover
+ {
+-	background-color: #ECECEC;
++	background-color: var(--focus-bg-box);
+ }
+ 
+ 
+ .RegionSelected
+ {
+-	background-color:#009688;
+-	color: #fff;
++	background-color: var(--main-color);
++	color: var(--button-fg-light);
+ }
+ 
+ .RegionSelected:hover
+ {
+-	background-color:#009688;
+-	color: #fff;	
++	background-color: var(--main-color);
++	color: var(--button-fg-light);
+ }
+ 
+ 
+diff --git a/resources/web/guide/css/common.css b/resources/web/guide/css/common.css
+index 8e6798dc38c2e263f5cc5c353fb76ab2de6eec01..521ad04a621f8d16cceea32dabcfc9d6b7a83773 100644
+--- a/resources/web/guide/css/common.css
++++ b/resources/web/guide/css/common.css
+@@ -1,3 +1,5 @@
++@import url("../../include/layer-depot.css");
++
+ *
+ {
+ 	padding: 0;
+@@ -11,7 +13,7 @@
+ html
+ {
+ 	height:100%;
+-	background-color: #626262;
++	background-color: var(--bg-color, #f7f6f2);
+ }
+ 
+ body
+@@ -23,7 +25,8 @@ body
+ 	border: 0;
+ 	margin: 0;	
+ 	overflow: hidden;
+-	background-color: #fff;
++	background-color: var(--bg-color, #f7f6f2);
++	color: var(--fg-color-text, #272822);
+ 	font-size: 14px;
+ 	line-height: 22px;
+ }
+@@ -74,7 +77,7 @@ body
+ {
+ 	font-size:28px;
+ 	line-height: 28px;
+-	color: #009688;
++	color: var(--main-color-fixed);
+ 	padding: 0px 10mm;
+ }
+ 
+@@ -88,7 +91,7 @@ body
+ 	text-align: left;
+ 	font-size: 14px;
+ 	line-height: 22px;
+-	color: #464646;
++	color: var(--fg-color-text);
+ 	position: relative;
+ 	display:flex;
+ 	flex-direction: column;		
+@@ -115,7 +118,7 @@ body
+ /*---HyperLink---*/
+ .HyperLink
+ {
+-	color: #009688;
++	color: var(--main-color-fixed);
+ 	text-decoration: underline;
+     font-weight: 700;
+ 	cursor: pointer;
+diff --git a/resources/web/guide/css/dark.css b/resources/web/guide/css/dark.css
+index 0cbb395bad7e5db0190c0c64540baf762b5a7a3e..f9a24d574ed77f2f282d86d2c825273754ee9908 100644
+--- a/resources/web/guide/css/dark.css
++++ b/resources/web/guide/css/dark.css
+@@ -1,61 +1,61 @@
+-*
+-{
+-	color: #efeff0;
+-	border-color: #B9B9BC;
+-}
+-
+-body
+-{
+-	background-color:#2D2D31; /* ORCA match background color */
+-	color: #efeff0;
+-}
+-
+-.ZScrol::-webkit-scrollbar-thumb {/*滚动条里面小方块*/
+-    background-color: #939594;
+-}
+-
+-.ZScrol::-webkit-scrollbar-track {/*滚动条里面轨道*/
+-        background: #161817;
+-}
+-
+-#Title div
+-{
+-	color: #009688;
+-}
+-
+-/*-------Text------*/
+-
+-.TextS1
+-{
+-
+-}
+-
+-.TextS2
+-{
+-	color:#B9B9BC;
+-}
+-
+-/*---Policy---*/
+-.TextArea1
+-{
+-	background-color: #4A4A51;
+-	color: #BEBEC0;
+-}
+-
+-/*----Region---*/
+-.RegionItem:hover
+-{
+-	background-color:#4C4C55;
+-}
+-
+-.RegionSelected:hover
+-{
+-	background-color:#009688;
+-	color: #fff;	
+-}
+-
+-/*----Menu----*/
+-#Title div.TitleUnselected
+-{
+-	color: #BEBEC0;
+-}
++*
++{
++	color: var(--fg-color-text);
++	border-color: var(--border-color);
++}
++
++body
++{
++	background-color: var(--bg-color);
++	color: var(--fg-color-text);
++}
++
++.ZScrol::-webkit-scrollbar-thumb {/*滚动条里面小方块*/
++    background-color: var(--icon-color);
++}
++
++.ZScrol::-webkit-scrollbar-track {/*滚动条里面轨道*/
++        background: var(--bg-color-alt);
++}
++
++#Title div
++{
++	color: var(--main-color-fixed);
++}
++
++/*-------Text------*/
++
++.TextS1
++{
++
++}
++
++.TextS2
++{
++	color: var(--fg-color-label);
++}
++
++/*---Policy---*/
++.TextArea1
++{
++	background-color: var(--bg-color-secondary);
++	color: var(--fg-color-label);
++}
++
++/*----Region---*/
++.RegionItem:hover
++{
++	background-color: var(--focus-bg-box);
++}
++
++.RegionSelected:hover
++{
++	background-color: var(--main-color);
++	color: var(--button-fg-light);
++}
++
++/*----Menu----*/
++#Title div.TitleUnselected
++{
++	color: var(--fg-color-label);
++}
+diff --git a/resources/web/guide/index.html b/resources/web/guide/index.html
+index bd7f6b9beedc6cb40516739cc84df9f4ca6eaec2..22308adf8e0dbeec3e9b79bb9925f36e8dce3724 100644
+--- a/resources/web/guide/index.html
++++ b/resources/web/guide/index.html
+@@ -3,7 +3,7 @@
+ <head>
+ <meta charset="utf-8">
+ <meta http-equiv="Cache-Control" content="max-age=7200" />
+-<title>Slicer新手引导</title>
++<title>Layer Depot Setup</title>
+ <link rel="stylesheet" type="text/css" href="./css/common.css" />
+ <link rel="stylesheet" type="text/css" href="./css/home.css" />	
+ <script type="text/javascript" src="../include/jquery-3.6.0.min.js"></script>
+diff --git a/resources/web/homepage/css/home.css b/resources/web/homepage/css/home.css
+index 8108186ce48973da0bd5784902df867d835fe46f..8334306974a9e65b1240e72229e253eca2f0a393 100644
+--- a/resources/web/homepage/css/home.css
++++ b/resources/web/homepage/css/home.css
+@@ -527,6 +527,23 @@ body.cloud-mode #LeftBoard
+ 	height: 100%;
+ }
+ 
++.LayerDepotBrand
++{
++	display: flex;
++	align-items: center;
++	gap: 12px;
++	padding-top: 24px;
++}
++
++.LayerDepotBrand h1
++{
++	margin: 0;
++	color: var(--fg-color-text);
++	font-size: 24px;
++	line-height: 1.2;
++	font-weight: 650;
++}
++
+ .TitleSmallIcon
+ {
+ 	width:30px;
+@@ -544,6 +561,7 @@ body.cloud-mode #LeftBoard
+ 
+ .MenuItem
+ {
++	background-color: var(--bg-color-sidebar);
+ 	border-width: 1px;
+ 	border-style: solid;
+ 	border-radius: 13px; /* Same radius with buttons */
+@@ -576,6 +594,27 @@ body.cloud-mode #LeftBoard
+ 	height: 56px;
+ }
+ 
++.MenuIconNewProject,
++.MenuIconOpenProject
++{
++	width: 56px;
++	height: 56px;
++	flex-shrink: 0;
++	background-color: var(--main-color-fixed);
++	-webkit-mask: var(--menu-icon) center / contain no-repeat;
++	mask: var(--menu-icon) center / contain no-repeat;
++}
++
++.MenuIconNewProject
++{
++	--menu-icon: url("../img/i4.png");
++}
++
++.MenuIconOpenProject
++{
++	--menu-icon: url("../img/i5.png");
++}
++
+ .MenuDesc
+ {
+ 	color: var(--fg-color-disabled);
+diff --git a/resources/web/homepage/index.html b/resources/web/homepage/index.html
+index 91838da88d833e3b5bf9af5bcc8ae977894ba5d5..186e3266ad1aa66270d2db853fac9ae94c55a656 100644
+--- a/resources/web/homepage/index.html
++++ b/resources/web/homepage/index.html
+@@ -4,8 +4,9 @@
+ <meta charset="utf-8">
+ <meta http-equiv="Cache-Control" content="max-age=7200" />
+ <meta content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=0" name="viewport" />	
+-<title>homepage</title>
++<title>Layer Depot Home</title>
+ <link rel="stylesheet" type="text/css" href="../include/global.css" />	<!-- ORCA One for all-->
++<link rel="stylesheet" type="text/css" href="../include/layer-depot.css" />
+ <link rel="stylesheet" type="text/css" href="./css/home.css" />
+ <!-- <link rel="stylesheet" type="text/css" href="./css/dark.css" />	 -->
+ 
+@@ -103,7 +104,10 @@
+ 
+ <div id="RightBoard">
+ <div id="ContentBoard" class="thin-scroll" board="recent">
+-    <div style="height: 14px;"></div>	
++	<header class="LayerDepotBrand">
++		<img src="../image/layer-depot.svg" width="40" height="40" alt="">
++		<h1>Layer Depot</h1>
++	</header>
+ 	<div id="MenuArea">
+ <!--		<div class="MenuItem" onClick="OnClickModelDepot()">
+ 			<div class="MenuIcon"><img src="img/i6.png"></div>
+@@ -113,14 +117,14 @@
+ 			</div>
+ 		</div>	-->	
+ 		<div class="MenuItem" onClick="OnClickNewProject()">
+-			<div class="MenuIcon"><img src="img/i4.png"></div>
++			<div class="MenuIcon MenuIconNewProject" aria-hidden="true"></div>
+ 			<div>
+ 				<div class="TextS1" data-i18n="new_project">New Project</div>
+ 				<div class="MenuDesc" data-i18n="create_new_project">Create new project</div>
+ 			</div>
+ 		</div>
+ 		<div class="MenuItem" onClick="OnClickOpenProject()">
+-			<div class="MenuIcon"><img src="img/i5.png"></div>
++			<div class="MenuIcon MenuIconOpenProject" aria-hidden="true"></div>
+ 			<div>
+ 				<div class="TextS1" data-i18n="open_project">Open Project</div>
+ 				<div class="MenuDesc">3mf</div>
+diff --git a/resources/web/image/layer-depot.svg b/resources/web/image/layer-depot.svg
+new file mode 100644
+index 0000000000000000000000000000000000000000..8737292b218e62c258bb325402a0afe732f8bd2d
+--- /dev/null
++++ b/resources/web/image/layer-depot.svg
+@@ -0,0 +1,7 @@
++<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40">
++  <rect width="40" height="40" rx="10" fill="#bb4925"/>
++  <g fill="none" stroke="#fff8ef" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">
++    <path d="m10 16 10-5.5L30 16l-10 5.5z"/>
++    <path d="m10 20.5 10 5.5 10-5.5M10 25l10 5.5L30 25"/>
++  </g>
++</svg>
+diff --git a/resources/web/include/layer-depot.css b/resources/web/include/layer-depot.css
+new file mode 100644
+index 0000000000000000000000000000000000000000..06183785cef73a1ddfc6f2a9fa5f4e99d933b8ea
+--- /dev/null
++++ b/resources/web/include/layer-depot.css
+@@ -0,0 +1,41 @@
++:root {
++	color-scheme: light dark;
++	--main-color: #b74724;
++	--main-color-hover: #9b381a;
++	--main-color-fixed: #b74724;
++	--bg-color: #f7f6f2;
++	--bg-color-secondary: #f1eee6;
++	--bg-color-alt: #fcfbf7;
++	--bg-color-sidebar: #fffefa;
++	--fg-color-text: #272822;
++	--fg-color-label: #6f7067;
++	--focus-bg-item: #f2dbce;
++	--focus-bg-box: #faeee3;
++	--border-color: #e9e5db;
++	--icon-color: #6f7067;
++	--button-fg-light: #fff8ef;
++	--button-fg-text: #272822;
++	--button-bg-normal: #ece8df;
++	--button-bg-hover: #e0d9cd;
++}
++
++@media (prefers-color-scheme: dark) {
++	:root {
++		--main-color: #b74724;
++		--main-color-hover: #9b381a;
++		--main-color-fixed: #f1a284;
++		--bg-color: #292421;
++		--bg-color-secondary: #3c322d;
++		--bg-color-alt: #211d1a;
++		--bg-color-sidebar: #322a26;
++		--fg-color-text: #f7ede5;
++		--fg-color-label: #c8b8ae;
++		--focus-bg-item: #57362b;
++		--focus-bg-box: #472d25;
++		--border-color: #584940;
++		--icon-color: #c8b8ae;
++		--button-fg-text: #f7ede5;
++		--button-bg-normal: #453932;
++		--button-bg-hover: #55453c;
++	}
++}
+diff --git a/src/dev-utils/platform/msw/OrcaSlicer.rc.in b/src/dev-utils/platform/msw/OrcaSlicer.rc.in
+index 11df54b1b3d8780a83928de34d9b69a1ba50ae34..fd2e193c8e6fcdcb87975f731070450768f5c1ff 100644
+--- a/src/dev-utils/platform/msw/OrcaSlicer.rc.in
++++ b/src/dev-utils/platform/msw/OrcaSlicer.rc.in
+@@ -6,10 +6,10 @@ PRODUCTVERSION @SLIC3R_VERSION@
+  {
+   BLOCK "040904E4"
+   {
+-   VALUE "CompanyName", "SoftFever"
+-   VALUE "FileDescription", "@SLIC3R_APP_NAME@"
++   VALUE "CompanyName", "Layer Depot"
++   VALUE "FileDescription", "Layer Depot"
+    VALUE "FileVersion", "@SLIC3R_BUILD_ID@"
+-   VALUE "ProductName", "@SLIC3R_APP_NAME@"
++   VALUE "ProductName", "Layer Depot"
+    VALUE "ProductVersion", "@SLIC3R_BUILD_ID@"
+    VALUE "InternalName", "@SLIC3R_APP_NAME@"
+    VALUE "LegalCopyright", ""
+@@ -21,5 +21,5 @@ PRODUCTVERSION @SLIC3R_VERSION@
+    VALUE "Translation", 0x409, 1252
+  }
+ }
+-2 ICON "@SLIC3R_RESOURCES_DIR@/images/OrcaSlicer.ico"
++2 ICON "@SLIC3R_RESOURCES_DIR@/images/LayerDepot.ico"
+ 1 24 "OrcaSlicer.manifest" 
 diff --git a/src/libslic3r/GCode/GCodeProcessor.cpp b/src/libslic3r/GCode/GCodeProcessor.cpp
 index decc444376fd679faf13d975e0a95e08a83b8dd9..1f75bb9da652b1c9b1c31e84bda0b9a2076e10a9 100644
 --- a/src/libslic3r/GCode/GCodeProcessor.cpp
@@ -12820,6 +13771,115 @@ index 9194682bc1d83a976f48ac5a731003e3ce7d97f3..4e42920449873c0512efeee77fa13a3c
              GUI/dark_mode/dark_mode.hpp
              GUI/dark_mode/IatHook.hpp
              GUI/dark_mode/UAHMenuBar.hpp
+diff --git a/src/slic3r/GUI/AboutDialog.cpp b/src/slic3r/GUI/AboutDialog.cpp
+index c40b59365498f3269d78b3d495fef74cdf0cf683..848dd19e972e661c0c68cb7884297f721fa93466 100644
+--- a/src/slic3r/GUI/AboutDialog.cpp
++++ b/src/slic3r/GUI/AboutDialog.cpp
+@@ -38,7 +38,11 @@ AboutDialogLogo::AboutDialogLogo(wxWindow* parent)
+     : wxPanel(parent, wxID_ANY, wxDefaultPosition, wxDefaultSize)
+ {
+     this->SetBackgroundColour(*wxWHITE);
++#ifdef _WIN32
++    this->logo = ScalableBitmap(this, "layer-depot", 64);
++#else
+     this->logo = ScalableBitmap(this, Slic3r::var("OrcaSlicer_192px.png"), wxBITMAP_TYPE_PNG);
++#endif
+     this->SetMinSize(this->logo.GetBmpSize());
+ 
+     this->Bind(wxEVT_PAINT, &AboutDialogLogo::onRepaint, this);
+@@ -62,9 +66,8 @@ void AboutDialogLogo::onRepaint(wxEvent &event)
+ // CopyrightsDialog
+ // -----------------------------------------
+ CopyrightsDialog::CopyrightsDialog()
+-    : DPIDialog(static_cast<wxWindow*>(wxGetApp().mainframe), wxID_ANY, from_u8((boost::format("%1% - %2%")
+-        % (wxGetApp().is_editor() ? SLIC3R_APP_FULL_NAME : GCODEVIEWER_APP_NAME)
+-        % _utf8(L("License Info"))).str()),
++    : DPIDialog(static_cast<wxWindow*>(wxGetApp().mainframe), wxID_ANY,
++        wxGetApp().GetAppDisplayName() + " - " + _L("License Info"),
+         wxDefaultPosition, wxDefaultSize, wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER)
+ {
+     this->SetFont(wxGetApp().normal_font());
+@@ -129,6 +132,7 @@ void CopyrightsDialog::fill_entries()
+         { "Qhull",                                          "",      "http://qhull.org" },
+         { "Open Cascade",                                   "",      "https://www.opencascade.com" },
+         { "OpenGL",                                         "",      "https://www.opengl.org" },
++        { "OrcaSlicer", "", "https://github.com/OrcaSlicer/OrcaSlicer" },
+         { "PoEdit",                                         "",      "https://poedit.net" },
+         { "PrusaSlicer",                                    "",      "https://www.prusa3d.com" },
+         { "Real-Time DXT1/DXT5 C compression library",      "",      "https://github.com/Cyan4973/RygsDXTc" },
+@@ -228,7 +232,8 @@ void CopyrightsDialog::onCloseDialog(wxEvent &)
+ }
+ 
+ AboutDialog::AboutDialog()
+-    : DPIDialog(static_cast<wxWindow *>(wxGetApp().mainframe),wxID_ANY,from_u8((boost::format(_utf8(L("About %s"))) % (wxGetApp().is_editor() ? SLIC3R_APP_FULL_NAME : GCODEVIEWER_APP_NAME)).str()),wxDefaultPosition,
++    : DPIDialog(static_cast<wxWindow *>(wxGetApp().mainframe), wxID_ANY,
++        wxString::Format(_L("About %s"), wxGetApp().GetAppDisplayName()), wxDefaultPosition,
+         wxDefaultSize, /*wxCAPTION*/wxDEFAULT_DIALOG_STYLE)
+ {
+     SetFont(wxGetApp().normal_font());
+@@ -236,18 +241,34 @@ AboutDialog::AboutDialog()
+ 
+     wxPanel* m_panel = new wxPanel(this, wxID_ANY, wxDefaultPosition, wxSize(FromDIP(560), FromDIP(125)), wxTAB_TRAVERSAL);
+ 
+-    wxBoxSizer *panel_versizer = new wxBoxSizer(wxVERTICAL);
+-    wxBoxSizer *vesizer  = new wxBoxSizer(wxVERTICAL);
+-
+-    m_panel->SetSizer(panel_versizer);
+-
+     wxBoxSizer *ver_sizer = new wxBoxSizer(wxVERTICAL);
+ 
+ 	auto main_sizer = new wxBoxSizer(wxVERTICAL);
+     main_sizer->Add(m_panel, 1, wxEXPAND | wxALL, 0);
+     main_sizer->Add(ver_sizer, 0, wxEXPAND | wxALL, 0);
+ 
+-	bool is_dark = wxGetApp().app_config->get("dark_color_mode") == "1";
++#ifdef _WIN32
++    auto *header = new wxBoxSizer(wxHORIZONTAL);
++    m_logo_bitmap = ScalableBitmap(m_panel, "layer-depot", 68);
++    m_logo = new wxStaticBitmap(m_panel, wxID_ANY, m_logo_bitmap.bmp());
++    header->Add(m_logo, 0, wxALL | wxALIGN_CENTER_VERTICAL, FromDIP(20));
++
++    auto *branding = new wxBoxSizer(wxVERTICAL);
++    branding->Add(new Label(m_panel, Label::Head_32, wxGetApp().GetAppDisplayName()), 0, wxBOTTOM, FromDIP(3));
++    wxString version;
++    if (wxGetEnv("LAYER_DEPOT_CURRENT_VERSION", &version) && !version.empty())
++        branding->Add(new Label(m_panel, Label::Body_14, wxString::Format(_L("Version %s"), version)), 0, wxBOTTOM, FromDIP(3));
++    branding->Add(new Label(m_panel, Label::Body_12,
++        wxString::Format(_L("Based on OrcaSlicer %s"), wxString::FromUTF8(SoftFever_VERSION))));
++    // TRN %s is the source commit used for this build.
++    branding->Add(new Label(m_panel, Label::Body_12, wxString::Format(_L("Build %s"), build_commit_label)), 0, wxTOP, FromDIP(3));
++    header->Add(branding, 1, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(20));
++    m_panel->SetSizer(header);
++#else
++    auto *panel_versizer = new wxBoxSizer(wxVERTICAL);
++    auto *vesizer = new wxBoxSizer(wxVERTICAL);
++    m_panel->SetSizer(panel_versizer);
++    const bool is_dark = wxGetApp().app_config->get("dark_color_mode") == "1";
+ 
+     // logo
+     m_logo_bitmap = ScalableBitmap(this, is_dark ? "OrcaSlicer_about_dark" : "OrcaSlicer_about", 125);
+@@ -281,15 +302,21 @@ AboutDialog::AboutDialog()
+         vesizer->Add(credits_string, 0, wxRIGHT | wxALIGN_RIGHT, FromDIP(20));
+         vesizer->Add(0, 0, 1, wxEXPAND, FromDIP(5));
+     }
++#endif
+ 
+     wxBoxSizer *text_sizer_horiz = new wxBoxSizer(wxHORIZONTAL);
+     wxBoxSizer *text_sizer = new wxBoxSizer(wxVERTICAL);
+     text_sizer_horiz->Add( 0, 0, 0, wxLEFT, FromDIP(20));
+ 
+     std::vector<wxString> text_list;
++#ifdef _WIN32
++    text_list.push_back(_L("Layer Depot adds native USB printing, Live Draw, and experimental toolpaths to the OrcaSlicer workflow."));
++    text_list.push_back(_L("OrcaSlicer builds on work by the Slic3r, PrusaSlicer, Bambu Studio, SuperSlicer, and CuraSlicer communities. Layer Depot and OrcaSlicer are distributed under the GNU Affero General Public License version 3."));
++#else
+     text_list.push_back(_L("Open-source slicing stands on a tradition of collaboration and attribution. Slic3r, created by Alessandro Ranellucci and the RepRap community, laid the foundation. PrusaSlicer by Prusa Research built on that work, Bambu Studio forked from PrusaSlicer, and SuperSlicer extended it with community-driven enhancements. Each project carried the work of its predecessors forward, crediting those who came before."));
+     text_list.push_back(_L("OrcaSlicer began in that same spirit, drawing from PrusaSlicer, BambuStudio, SuperSlicer, and CuraSlicer. But it has since grown far beyond its origins — introducing advanced calibration tools, precise wall and seam control and hundreds of other features."));
+     text_list.push_back(_L("Today, OrcaSlicer is the most widely used and actively developed open-source slicer in the 3D printing community. Many of its innovations have been adopted by other slicers, making it a driving force for the entire industry."));
++#endif
+ 
+     text_sizer->Add( 0, 0, 0, wxTOP, FromDIP(33));
+     bool is_zh = wxGetApp().app_config->get("language") == "zh_CN";
 diff --git a/src/slic3r/GUI/GLCanvas3D.cpp b/src/slic3r/GUI/GLCanvas3D.cpp
 index c285f7b9c3ba475c4781e08ce885645512440deb..26683931d4a0defe6a02b92b4cdc1acc85599c1e 100644
 --- a/src/slic3r/GUI/GLCanvas3D.cpp
@@ -12952,7 +14012,7 @@ index 247e6a52a8389ca8471f6744076a7af1189a6a66..4a09e8949b9eeac185e0144555458e41
      void _render_ssao_pass(unsigned int width, unsigned int height);
      // scene_dirty is false only for a frame that its requester knows to be overlay-only.
 diff --git a/src/slic3r/GUI/GUI_App.cpp b/src/slic3r/GUI/GUI_App.cpp
-index 57abe285255de7af4197d1e6cab05eafc6b0ec0d..7cc180f1b5525d36a2031ef5622d484b4b891809 100644
+index 57abe285255de7af4197d1e6cab05eafc6b0ec0d..96210833fe5964321165ec09c74f2c4b13cce502 100644
 --- a/src/slic3r/GUI/GUI_App.cpp
 +++ b/src/slic3r/GUI/GUI_App.cpp
 @@ -6,6 +6,9 @@
@@ -12965,7 +14025,79 @@ index 57abe285255de7af4197d1e6cab05eafc6b0ec0d..7cc180f1b5525d36a2031ef5622d484b
  #include "BBLTopbar.hpp"
  #include "Shortcuts.hpp"
  #include "DeviceCore/DevConfigUtil.h"
-@@ -2747,7 +2750,12 @@ void GUI_App::init_webview_runtime()
+@@ -489,10 +492,18 @@ public:
+         m_progress_bg_color = StateColor::darkModeColorFor(wxColour("#DFDFDF"));
+         m_progress_fg_color = StateColor::darkModeColorFor(wxColour("#009688"));
+         m_progress_h = FromDIP(6);
++        BitmapCache bmp_cache;
++#ifdef _WIN32
++        m_progress_fg_color = wxColour("#BB4925");
++        if (const wxBitmap *logo = bmp_cache.load_svg("layer-depot", FromDIP(104), FromDIP(104)))
++            m_logo_bmp = *logo;
++        if (!wxGetEnv("LAYER_DEPOT_CURRENT_VERSION", &m_text_version))
++            m_text_version.clear();
++#else
+         bool dark_mode = m_fg_color != wxColour("#6B6A6A");
+         wxSize sz  = m_window->GetClientSize();
+-        BitmapCache bmp_cache;
+         m_logo_bmp = *bmp_cache.load_svg(dark_mode ? "splash_logo_dark" : "splash_logo", sz.GetWidth(), sz.GetHeight());
++#endif
+ 
+         m_window->Bind(wxEVT_PAINT, &SplashScreen::OnPaint, this);
+         m_window->Refresh();
+@@ -506,10 +517,21 @@ public:
+ 
+         dc.SetBackground(wxBrush(m_bg_color));
+         dc.Clear();
++        wxRect rc = wxRect(0, 0, c_sz.GetWidth(), 0);
++#ifdef _WIN32
++        if (m_logo_bmp.IsOk())
++            dc.DrawBitmap(m_logo_bmp, (c_sz.x - m_logo_bmp.GetWidth()) / 2,
++                          c_sz.y * 2 / 5 - m_logo_bmp.GetHeight() / 2, true);
++        dc.SetFont(Label::Head_32);
++        dc.SetTextForeground(StateColor::darkModeColorFor(wxColour("#262E30")));
++        const wxString brand = wxGetApp().GetAppDisplayName();
++        rc.y = c_sz.y * 55 / 100;
++        rc.height = dc.GetTextExtent(brand).GetHeight();
++        dc.DrawLabel(brand, rc, wxALIGN_CENTER);
++#else
+         if (m_logo_bmp.IsOk())
+             dc.DrawBitmap(m_logo_bmp, 0, 0, true);
+-
+-        wxRect rc = wxRect(0, 0, c_sz.GetWidth(), 0);
++#endif
+         dc.SetTextForeground(m_fg_color);
+ 
+         dc.SetFont(m_font_version);
+@@ -888,8 +910,7 @@ static void generic_exception_handle()
+         // and terminate the app so it is at least certain to happen now.
+         BOOST_LOG_TRIVIAL(error) << boost::format("std::bad_alloc exception: %1%") % ex.what();
+         flush_logs();
+-        wxString errmsg = wxString::Format(_L("OrcaSlicer will terminate because of running out of memory. "
+-                                              "It may be a bug. It will be appreciated if you report the issue to our team."));
++        wxString errmsg = wxString::Format(_L("%s ran out of memory and needs to close."), GetAppDisplayName());
+         wxMessageBox(errmsg + "\n\n" + wxString(ex.what()), _L("Fatal error"), wxOK | wxICON_ERROR);
+ 
+         std::terminate();
+@@ -897,15 +918,14 @@ static void generic_exception_handle()
+      } catch (const boost::io::bad_format_string& ex) {
+      	BOOST_LOG_TRIVIAL(error) << boost::format("Uncaught exception: %1%") % ex.what();
+         	flush_logs();
+-        wxString errmsg = _L("OrcaSlicer will terminate because of a localization error. "
+-                             "It will be appreciated if you report the specific scenario this issue happened.");
++        wxString errmsg = wxString::Format(_L("%s needs to close because of a localization error."), GetAppDisplayName());
+         wxMessageBox(errmsg + "\n\n" + wxString(ex.what()), _L("Critical error"), wxOK | wxICON_ERROR);
+         std::terminate();
+         //throw;
+     } catch (const std::exception& ex) {
+         BOOST_LOG_TRIVIAL(error) << boost::format("Uncaught exception: %1%") % ex.what();
+         flush_logs();
+-        wxLogError(format_wxstr(_L("OrcaSlicer got an unhandled exception: %1%"), ex.what()));
++        wxLogError(format_wxstr(_L("%1% got an unhandled exception: %2%"), GetAppDisplayName(), ex.what()));
+         throw;
+     }
+ //#endif
+@@ -2747,7 +2767,12 @@ void GUI_App::init_webview_runtime()
  void GUI_App::init_app_config()
  {
  	// Profiles for the alpha are stored into the PrusaSlicer-alpha directory to not mix with the current release.
@@ -12978,7 +14110,7 @@ index 57abe285255de7af4197d1e6cab05eafc6b0ec0d..7cc180f1b5525d36a2031ef5622d484b
  //	SetAppName(SLIC3R_APP_KEY "-alpha");
  //  SetAppName(SLIC3R_APP_KEY "-beta");
  //	SetAppDisplayName(SLIC3R_APP_NAME);
-@@ -2987,6 +2995,10 @@ int GUI_App::OnExit()
+@@ -2987,6 +3012,10 @@ int GUI_App::OnExit()
          BOOST_LOG_TRIVIAL(error) << "Failed to clean up encrypt bbl network log file";
      }
  
@@ -12989,7 +14121,28 @@ index 57abe285255de7af4197d1e6cab05eafc6b0ec0d..7cc180f1b5525d36a2031ef5622d484b
      return wxApp::OnExit();
  }
  
-@@ -6620,6 +6632,14 @@ void maybe_attach_updater_signature(Http& http, const std::string& canonical_que
+@@ -3356,7 +3385,7 @@ bool GUI_App::on_init_inner()
+             RichMessageDialog
+                 dlg(nullptr,
+                     wxString::Format(_L("%s\nDo you want to continue?"), msg),
+-                    "OrcaSlicer", wxICON_QUESTION | wxYES_NO);
++                    GetAppDisplayName(), wxICON_QUESTION | wxYES_NO);
+             dlg.ShowCheckBox(_L("Remember my choice"));
+             if (dlg.ShowModal() != wxID_YES) return false;
+ 
+@@ -3897,9 +3926,8 @@ bool GUI_App::on_init_inner()
+     if (m_config_corrupted) {
+         m_config_corrupted = false;
+         show_error(nullptr,
+-                   _u8L(
+-                       "The OrcaSlicer configuration file may be corrupted and cannot be parsed.\nOrcaSlicer has attempted to recreate the "
+-                       "configuration file.\nPlease note, application settings will be lost, but printer profiles will not be affected."));
++                   _L("The application configuration could not be read. The app tried to recreate it. "
++                      "Resetting the configuration clears application settings and keeps printer profiles."));
+     }
+     return true;
+ }
+@@ -6620,6 +6648,14 @@ void maybe_attach_updater_signature(Http& http, const std::string& canonical_que
  
  void GUI_App::check_new_version_sf(bool show_tips, int by_user)
  {
@@ -13004,7 +14157,7 @@ index 57abe285255de7af4197d1e6cab05eafc6b0ec0d..7cc180f1b5525d36a2031ef5622d484b
      AppConfig* app_config = wxGetApp().app_config;
      bool       check_stable_only = app_config->get_bool("check_stable_update_only");
      auto version_check_url = app_config->version_check_url();
-@@ -6763,6 +6783,25 @@ void GUI_App::check_new_version_sf(bool show_tips, int by_user)
+@@ -6763,6 +6799,25 @@ void GUI_App::check_new_version_sf(bool show_tips, int by_user)
      http.perform();
  }
  
@@ -21912,7 +23065,7 @@ index 0000000000000000000000000000000000000000..92edc420b1e543295960c5efd0cbd105
 +
 +} // namespace Slic3r::GUI
 diff --git a/src/slic3r/GUI/MainFrame.cpp b/src/slic3r/GUI/MainFrame.cpp
-index 7208bc673933b93658ce59269f0a5b052ac199f1..aa8862018d2d612ef4e95b8ac12c3f11313b27b4 100644
+index 7208bc673933b93658ce59269f0a5b052ac199f1..7bd3a2c3ef4e0615f56862f0d8f2107597b64978 100644
 --- a/src/slic3r/GUI/MainFrame.cpp
 +++ b/src/slic3r/GUI/MainFrame.cpp
 @@ -68,6 +68,7 @@
@@ -21939,7 +23092,26 @@ index 7208bc673933b93658ce59269f0a5b052ac199f1..aa8862018d2d612ef4e95b8ac12c3f11
  #include "Notebook.hpp"
  #include "GUI_Factories.hpp"
  #include "NotificationManager.hpp"
-@@ -735,6 +738,9 @@ DPIFrame(NULL, wxID_ANY, "", wxDefaultPosition, wxDefaultSize, BORDERLESS_FRAME_
+@@ -405,7 +408,7 @@ wxDEFINE_EVENT(EVT_SYNC_CLOUD_PRESET,     SimpleEvent);
+ MainFrame::~MainFrame() = default;
+ 
+ MainFrame::MainFrame() :
+-DPIFrame(NULL, wxID_ANY, "", wxDefaultPosition, wxDefaultSize, BORDERLESS_FRAME_STYLE, "mainframe")
++DPIFrame(NULL, wxID_ANY, wxGetApp().GetAppDisplayName(), wxDefaultPosition, wxDefaultSize, BORDERLESS_FRAME_STYLE, "mainframe")
+     , m_printhost_queue_dlg(new PrintHostQueueDialog(this))
+     // BBS
+     , m_recent_projects(18)
+@@ -462,6 +465,9 @@ DPIFrame(NULL, wxID_ANY, "", wxDefaultPosition, wxDefaultSize, BORDERLESS_FRAME_
+ 
+ #ifndef __APPLE__
+     m_topbar         = new BBLTopbar(this);
++#ifdef _WIN32
++    m_topbar->SetTitle(wxGetApp().GetAppDisplayName());
++#endif
+ #else
+     auto panel_topbar = new wxPanel(this, wxID_ANY);
+     panel_topbar->SetBackgroundColour(wxColour(38, 46, 48));
+@@ -735,6 +741,9 @@ DPIFrame(NULL, wxID_ANY, "", wxDefaultPosition, wxDefaultSize, BORDERLESS_FRAME_
          //}
      #endif
  
@@ -21949,7 +23121,7 @@ index 7208bc673933b93658ce59269f0a5b052ac199f1..aa8862018d2d612ef4e95b8ac12c3f11
          MarkdownTip::ExitTip();
          // Prevent queued selection/UI refresh work from running as normal during reset.
          wxGetApp().set_closing(true);
-@@ -897,6 +903,16 @@ bool MainFrame::handle_global_shortcut(const KeyChord& chord)
+@@ -897,6 +906,16 @@ bool MainFrame::handle_global_shortcut(const KeyChord& chord)
          }
          break;
      case Shortcut::PrintPlate:
@@ -21966,7 +23138,7 @@ index 7208bc673933b93658ce59269f0a5b052ac199f1..aa8862018d2d612ef4e95b8ac12c3f11
          m_plater->apply_background_progress();
          m_print_enable = get_enable_print_status();
          m_print_btn->Enable(m_print_enable);
-@@ -1246,6 +1262,27 @@ void MainFrame::update_layout()
+@@ -1246,6 +1265,27 @@ void MainFrame::update_layout()
          }
  #endif
          m_tabpanel->InsertPage(prepare_pos, TAB_ID_PREPARE, m_plater, _L("Prepare"), "tab_3d_active");
@@ -21994,7 +23166,7 @@ index 7208bc673933b93658ce59269f0a5b052ac199f1..aa8862018d2d612ef4e95b8ac12c3f11
          m_tabpanel->InsertPage(prepare_pos + 1, TAB_ID_PREVIEW, m_plater, _L("Preview"), "tab_preview_active");
          m_main_sizer->Add(m_tabpanel, 1, wxEXPAND | wxTOP, 0);
  
-@@ -1340,6 +1377,7 @@ void MainFrame::shutdown()
+@@ -1340,6 +1380,7 @@ void MainFrame::shutdown()
      if (ProjectPanel* project = ProjectPanel::if_built())
          project->shutdown();
      m_plugin_pages.shutdown();
@@ -22002,7 +23174,7 @@ index 7208bc673933b93658ce59269f0a5b052ac199f1..aa8862018d2d612ef4e95b8ac12c3f11
      if (m_plater != nullptr)
          m_plater->remove_dock_panes();
  #ifdef SLIC3R_CAD
-@@ -1518,6 +1556,8 @@ void MainFrame::init_tabpanel() {
+@@ -1518,6 +1559,8 @@ void MainFrame::init_tabpanel() {
          wxWindow* panel = m_tabpanel->GetCurrentPage();
          //wxString page_text = m_tabpanel->GetPageText(sel);
          m_last_selected_tab = m_tabpanel->GetSelectedPageName();
@@ -22011,7 +23183,7 @@ index 7208bc673933b93658ce59269f0a5b052ac199f1..aa8862018d2d612ef4e95b8ac12c3f11
          if (panel == m_plater) {
              if (m_last_selected_tab == TAB_ID_PREPARE) {
                  wxPostEvent(m_plater, SimpleEvent(EVT_GLVIEWTOOLBAR_3D));
-@@ -1791,6 +1831,64 @@ bool MainFrame::is_prepare_or_preview_tab() const
+@@ -1791,6 +1834,64 @@ bool MainFrame::is_prepare_or_preview_tab() const
      return tab == TAB_ID_PREPARE || tab == TAB_ID_PREVIEW;
  }
  
@@ -22076,7 +23248,7 @@ index 7208bc673933b93658ce59269f0a5b052ac199f1..aa8862018d2d612ef4e95b8ac12c3f11
  void MainFrame::fit_tab_labels()
  {
      if (!m_tabpanel || !m_slice_option_btn) // ignore layout change while slice/print buttons not visible
-@@ -2054,7 +2152,7 @@ bool MainFrame::can_export_supports() const
+@@ -2054,7 +2155,7 @@ bool MainFrame::can_export_supports() const
  
  bool MainFrame::can_export_gcode() const
  {
@@ -22085,7 +23257,7 @@ index 7208bc673933b93658ce59269f0a5b052ac199f1..aa8862018d2d612ef4e95b8ac12c3f11
          return false;
  
      if (m_plater->model().objects.empty())
-@@ -2074,7 +2172,7 @@ bool MainFrame::can_export_gcode() const
+@@ -2074,7 +2175,7 @@ bool MainFrame::can_export_gcode() const
  
  bool MainFrame::can_export_all_gcode() const
  {
@@ -22094,7 +23266,7 @@ index 7208bc673933b93658ce59269f0a5b052ac199f1..aa8862018d2d612ef4e95b8ac12c3f11
          return false;
  
      if (m_plater->model().objects.empty())
-@@ -2180,7 +2278,8 @@ bool MainFrame::can_delete_all() const
+@@ -2180,7 +2281,8 @@ bool MainFrame::can_delete_all() const
  
  bool MainFrame::can_reslice() const
  {
@@ -22104,7 +23276,7 @@ index 7208bc673933b93658ce59269f0a5b052ac199f1..aa8862018d2d612ef4e95b8ac12c3f11
  }
  
  namespace {
-@@ -2198,6 +2297,7 @@ const char* print_select_type_key(MainFrame::PrintSelectType type)
+@@ -2198,6 +2300,7 @@ const char* print_select_type_key(MainFrame::PrintSelectType type)
      case MainFrame::eSendToPrinter:       return "send_to_printer";
      case MainFrame::eSendToPrinterAll:    return "send_to_printer_all";
      case MainFrame::ePrintMultiMachine:   return "print_multi_machine";
@@ -22112,7 +23284,7 @@ index 7208bc673933b93658ce59269f0a5b052ac199f1..aa8862018d2d612ef4e95b8ac12c3f11
      case MainFrame::eUploadGcode:         break; // Orca: no dropdown entry, never selectable
      }
      return "";
-@@ -2216,6 +2316,7 @@ wxString print_select_type_label(MainFrame::PrintSelectType type)
+@@ -2216,6 +2319,7 @@ wxString print_select_type_label(MainFrame::PrintSelectType type)
      case MainFrame::eSendToPrinter:       return _L("Send");
      case MainFrame::eSendToPrinterAll:    return _L("Send all");
      case MainFrame::ePrintMultiMachine:   return _L("Send to Multi-device");
@@ -22120,7 +23292,7 @@ index 7208bc673933b93658ce59269f0a5b052ac199f1..aa8862018d2d612ef4e95b8ac12c3f11
      case MainFrame::eUploadGcode:         break; // Orca: no dropdown entry, never selectable
      }
      return _L("Print plate");
-@@ -2224,10 +2325,22 @@ wxString print_select_type_label(MainFrame::PrintSelectType type)
+@@ -2224,10 +2328,22 @@ wxString print_select_type_label(MainFrame::PrintSelectType type)
  
  std::vector<MainFrame::PrintSelectType> MainFrame::available_print_actions() const
  {
@@ -22143,7 +23315,7 @@ index 7208bc673933b93658ce59269f0a5b052ac199f1..aa8862018d2d612ef4e95b8ac12c3f11
      if (preset_bundle && !preset_bundle->is_bbl_vendor() && !use_printer_agents) {
          // ThirdParty actions
          actions.push_back(eSendGcode);
-@@ -2267,11 +2380,45 @@ std::vector<MainFrame::PrintSelectType> MainFrame::available_print_actions() con
+@@ -2267,11 +2383,45 @@ std::vector<MainFrame::PrintSelectType> MainFrame::available_print_actions() con
      return actions;
  }
  
@@ -22190,7 +23362,7 @@ index 7208bc673933b93658ce59269f0a5b052ac199f1..aa8862018d2d612ef4e95b8ac12c3f11
      m_print_enable = get_enable_print_status();
      m_print_btn->Enable(m_print_enable);
      this->Layout();
-@@ -2391,6 +2538,8 @@ wxBoxSizer* MainFrame::create_side_tools()
+@@ -2391,6 +2541,8 @@ wxBoxSizer* MainFrame::create_side_tools()
  
      m_slice_btn->Bind(wxEVT_BUTTON, [this](wxCommandEvent& event)
          {
@@ -22199,7 +23371,7 @@ index 7208bc673933b93658ce59269f0a5b052ac199f1..aa8862018d2d612ef4e95b8ac12c3f11
  
              //this->m_plater->select_view_3D("Preview");
              m_plater->exit_gizmo();
-@@ -2418,6 +2567,23 @@ wxBoxSizer* MainFrame::create_side_tools()
+@@ -2418,6 +2570,23 @@ wxBoxSizer* MainFrame::create_side_tools()
  
      m_print_btn->Bind(wxEVT_BUTTON, [this](wxCommandEvent& event)
          {
@@ -22223,7 +23395,7 @@ index 7208bc673933b93658ce59269f0a5b052ac199f1..aa8862018d2d612ef4e95b8ac12c3f11
              //this->m_plater->select_view_3D("Preview");
              if (m_print_select == ePrintAll || m_print_select == ePrintPlate || m_print_select == ePrintMultiMachine)
              {
-@@ -2520,6 +2686,8 @@ wxBoxSizer* MainFrame::create_side_tools()
+@@ -2520,6 +2689,8 @@ wxBoxSizer* MainFrame::create_side_tools()
  
  bool MainFrame::get_enable_slice_status()
  {
@@ -22232,7 +23404,7 @@ index 7208bc673933b93658ce59269f0a5b052ac199f1..aa8862018d2d612ef4e95b8ac12c3f11
      bool enable = true;
  
      bool on_slicing = m_plater->is_background_process_slicing();
-@@ -2571,6 +2739,15 @@ bool MainFrame::get_enable_slice_status()
+@@ -2571,6 +2742,15 @@ bool MainFrame::get_enable_slice_status()
  
  bool MainFrame::get_enable_print_status()
  {
@@ -22248,7 +23420,7 @@ index 7208bc673933b93658ce59269f0a5b052ac199f1..aa8862018d2d612ef4e95b8ac12c3f11
      bool enable = true;
  
      PartPlateList &part_plate_list = m_plater->get_partplate_list();
-@@ -2591,6 +2768,12 @@ bool MainFrame::get_enable_print_status()
+@@ -2591,6 +2771,12 @@ bool MainFrame::get_enable_print_status()
          }
          enable = enable && !is_all_plates;
      }
@@ -22261,7 +23433,7 @@ index 7208bc673933b93658ce59269f0a5b052ac199f1..aa8862018d2d612ef4e95b8ac12c3f11
      else if (m_print_select == eExportGcode)
      {
          if (!current_plate->is_slice_result_valid())
-@@ -2847,6 +3030,8 @@ void MainFrame::on_sys_color_changed()
+@@ -2847,6 +3033,8 @@ void MainFrame::on_sys_color_changed()
  
      if (DiffPresetDialog* dialog = DiffPresetDialog::if_built())
          dialog->on_sys_color_changed();
@@ -22270,7 +23442,7 @@ index 7208bc673933b93658ce59269f0a5b052ac199f1..aa8862018d2d612ef4e95b8ac12c3f11
  
      // BBS
      m_tabpanel->Rescale();
-@@ -2909,6 +3094,28 @@ wxMenu* MainFrame::generate_help_menu()
+@@ -2909,6 +3097,28 @@ wxMenu* MainFrame::generate_help_menu()
          [](wxCommandEvent&) { wxGetApp().keyboard_shortcuts(ShortcutContext::Global); });
      // Show Beginner's Tutorial
      append_menu_item(helpMenu, wxID_ANY, _L("Setup Wizard"), _L("Setup Wizard"), [](wxCommandEvent &) {wxGetApp().ShowUserGuide();});
@@ -22299,7 +23471,7 @@ index 7208bc673933b93658ce59269f0a5b052ac199f1..aa8862018d2d612ef4e95b8ac12c3f11
  
      helpMenu->AppendSeparator();
  
-@@ -2954,6 +3161,11 @@ wxMenu* MainFrame::generate_help_menu()
+@@ -2954,10 +3164,15 @@ wxMenu* MainFrame::generate_help_menu()
          }, "", nullptr, []() {
              return true;
          });
@@ -22311,7 +23483,12 @@ index 7208bc673933b93658ce59269f0a5b052ac199f1..aa8862018d2d612ef4e95b8ac12c3f11
  
      // About
  #ifndef __APPLE__
-@@ -3159,8 +3371,11 @@ void MainFrame::init_menubar_as_editor()
+-    wxString about_title = wxString::Format(_L("&About %s"), SLIC3R_APP_FULL_NAME);
++    wxString about_title = wxString::Format(_L("&About %s"), wxGetApp().GetAppDisplayName());
+     append_menu_item(helpMenu, wxID_ANY, about_title, about_title,
+             [](wxCommandEvent&) { Slic3r::GUI::about(); });
+ #endif
+@@ -3159,8 +3374,11 @@ void MainFrame::init_menubar_as_editor()
              [this]() {return can_export_all_gcode(); }, this);
  
          append_menu_item(export_menu, wxID_ANY, _L("Export G-code") + dots/* + "\t" + ctrl + "G"*/, _L("Export current plate as G-code"),
@@ -22325,7 +23502,16 @@ index 7208bc673933b93658ce59269f0a5b052ac199f1..aa8862018d2d612ef4e95b8ac12c3f11
  
          append_menu_item(export_menu, wxID_ANY, _L("Export toolpaths as OBJ") + dots, _L("Export toolpaths as OBJ"),
              [this](wxCommandEvent&) { if (m_plater != nullptr) m_plater->export_toolpaths_to_obj(); }, "menu_export_toolpaths", nullptr,
-@@ -3983,7 +4198,7 @@ void MainFrame::update_menubar()
+@@ -3938,7 +4156,7 @@ void MainFrame::init_menubar_as_gcodeviewer()
+             [](wxCommandEvent&) { start_new_slicer(); }, "", nullptr,
+             []() {return true; }, this);
+         fileMenu->AppendSeparator();
+-        append_menu_item(fileMenu, wxID_EXIT, _L("&Quit"), wxString::Format(_L("Quit %s"), SLIC3R_APP_NAME),
++        append_menu_item(fileMenu, wxID_EXIT, _L("&Quit"), wxString::Format(_L("Quit %s"), wxGetApp().GetAppDisplayName()),
+             [this](wxCommandEvent&) { Close(false); });
+     }
+ 
+@@ -3983,7 +4201,7 @@ void MainFrame::update_menubar()
  
  void MainFrame::reslice_now()
  {
@@ -22334,7 +23520,7 @@ index 7208bc673933b93658ce59269f0a5b052ac199f1..aa8862018d2d612ef4e95b8ac12c3f11
          m_plater->reslice();
  }
  
-@@ -4457,6 +4672,10 @@ void MainFrame::on_config_changed(DynamicPrintConfig* config) const
+@@ -4457,6 +4675,10 @@ void MainFrame::on_config_changed(DynamicPrintConfig* config) const
  
  void MainFrame::set_print_button_to_default(PrintSelectType select_type)
  {
@@ -22345,6 +23531,15 @@ index 7208bc673933b93658ce59269f0a5b052ac199f1..aa8862018d2d612ef4e95b8ac12c3f11
      // Orca: keep the user's remembered print/export action instead of resetting it to the computed
      // default. get_remembered_print_select() already rejects anything this printer does not offer.
      PrintSelectType remembered;
+@@ -4857,7 +5079,7 @@ std::string MainFrame::get_dir_name(const wxString &full_name) const
+ // ----------------------------------------------------------------------------
+ 
+ SettingsDialog::SettingsDialog(MainFrame* mainframe)
+-:DPIDialog(NULL, wxID_ANY, wxString(SLIC3R_APP_NAME) + " - " + _L("Settings"), wxDefaultPosition, wxDefaultSize, wxDEFAULT_FRAME_STYLE, "settings_dialog")
++:DPIDialog(NULL, wxID_ANY, wxGetApp().GetAppDisplayName() + " - " + _L("Settings"), wxDefaultPosition, wxDefaultSize, wxDEFAULT_FRAME_STYLE, "settings_dialog")
+ //: DPIDialog(mainframe, wxID_ANY, wxString(SLIC3R_APP_NAME) + " - " + _L("Settings"), wxDefaultPosition, wxDefaultSize,
+ //        wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER | wxMINIMIZE_BOX | wxMAXIMIZE_BOX, "settings_dialog"),
+ {
 diff --git a/src/slic3r/GUI/MainFrame.hpp b/src/slic3r/GUI/MainFrame.hpp
 index d4ca99a5a2b6331baf6fabbb1bac082d99af60a6..af804292f7cef964e86a6f51c6b8a11b00f39e6b 100644
 --- a/src/slic3r/GUI/MainFrame.hpp
@@ -22496,7 +23691,7 @@ index c301b06cfe3949ff8f62af37414d461d8ca1a807..83db5b8a015fa6fb49bced17ecab4986
      wxBoxSizer*                     m_sizer;
      // BBS: use Button
 diff --git a/src/slic3r/GUI/Plater.cpp b/src/slic3r/GUI/Plater.cpp
-index 0b67d1aa3e63ed5a853eca01f114ea0a068fa4cb..38eb67d66094cdd26582fa3ccdd4a34e46b233c0 100644
+index 0b67d1aa3e63ed5a853eca01f114ea0a068fa4cb..7eb99392c606bab4787c1d2923c9145b806b9300 100644
 --- a/src/slic3r/GUI/Plater.cpp
 +++ b/src/slic3r/GUI/Plater.cpp
 @@ -291,6 +291,17 @@
@@ -22635,7 +23830,39 @@ index 0b67d1aa3e63ed5a853eca01f114ea0a068fa4cb..38eb67d66094cdd26582fa3ccdd4a34e
      BOOST_LOG_TRIVIAL(debug) << __FUNCTION__ << ":received plate selected event\n" ;
      sidebar->obj_list()->on_plate_selected(partplate_list.get_curr_plate_index());
  }
-@@ -18355,6 +18404,364 @@ void Plater::reload_print()
+@@ -14455,9 +14504,15 @@ void Plater::priv::set_project_name(const wxString& project_name)
+     if (!m_project_name.IsEmpty())
+         wxGetApp().mainframe->update_title_colour_after_set_title();
+ #else
+-    wxGetApp().mainframe->SetTitle(m_project_name + " - OrcaSlicer");
++    const wxString app_name = wxGetApp().GetAppDisplayName();
++    const wxString title = m_project_name.empty() ? app_name : m_project_name + " - " + app_name;
++    wxGetApp().mainframe->SetTitle(title);
++#ifdef _WIN32
++    wxGetApp().mainframe->topbar()->SetTitle(title);
++#else
+     wxGetApp().mainframe->topbar()->SetTitle(m_project_name);
+ #endif
++#endif
+ }
+ 
+ void Plater::priv::update_title_dirty_status()
+@@ -14475,8 +14530,13 @@ void Plater::priv::update_title_dirty_status()
+     wxGetApp().mainframe->SetTitle(title);
+     wxGetApp().mainframe->update_title_colour_after_set_title();
+ #else
+-    wxGetApp().mainframe->SetTitle(title + " - OrcaSlicer");
++    const wxString caption = title + " - " + wxGetApp().GetAppDisplayName();
++    wxGetApp().mainframe->SetTitle(caption);
++#ifdef _WIN32
++    wxGetApp().mainframe->topbar()->SetTitle(caption);
++#else
+     wxGetApp().mainframe->topbar()->SetTitle(title);
++#endif
+ #endif    
+ }
+ 
+@@ -18355,6 +18415,364 @@ void Plater::reload_print()
      p->preview->reload_print();
  }
  
@@ -23000,7 +24227,7 @@ index 0b67d1aa3e63ed5a853eca01f114ea0a068fa4cb..38eb67d66094cdd26582fa3ccdd4a34e
  void Plater::refresh_belt_view()
  {
      p->preview->refresh_belt_view();
-@@ -19617,6 +20024,79 @@ void Plater::send_to_printer(bool isall)
+@@ -19617,6 +20035,79 @@ void Plater::send_to_printer(bool isall)
      p->on_action_send_to_printer(isall);
  }
  
@@ -23080,7 +24307,7 @@ index 0b67d1aa3e63ed5a853eca01f114ea0a068fa4cb..38eb67d66094cdd26582fa3ccdd4a34e
  //BBS export gcode 3mf to file
  void Plater::export_gcode_3mf(bool export_all)
  {
-@@ -20829,6 +21309,8 @@ bool Plater::is_multi_extruder_ams_empty()
+@@ -20829,6 +21320,8 @@ bool Plater::is_multi_extruder_ams_empty()
  //BBS: add multiple plate reslice logic
  void Plater::reslice()
  {
@@ -23089,7 +24316,7 @@ index 0b67d1aa3e63ed5a853eca01f114ea0a068fa4cb..38eb67d66094cdd26582fa3ccdd4a34e
      BOOST_LOG_TRIVIAL(info) << __FUNCTION__ << boost::format(", Line %1%: enter, process_completed_with_error=%2%")%__LINE__ %p->process_completed_with_error;
      // There is "invalid data" button instead "slice now"
      if (p->process_completed_with_error == p->partplate_list.get_curr_plate_index())
-@@ -21596,6 +22078,8 @@ void Plater::on_config_change(const DynamicPrintConfig &config)
+@@ -21596,6 +22089,8 @@ void Plater::on_config_change(const DynamicPrintConfig &config)
      bool imex_changed = false;
      //bool print_sequence_changed = false;
      t_config_option_keys diff_keys = p->config->diff(config);
@@ -23098,7 +24325,7 @@ index 0b67d1aa3e63ed5a853eca01f114ea0a068fa4cb..38eb67d66094cdd26582fa3ccdd4a34e
  
      size_t old_nozzle_size = 1, new_nozzle_size = 1;
      auto * opt_old = p->config->option<ConfigOptionFloats>("nozzle_diameter");
-@@ -22357,6 +22841,8 @@ void Plater::changed_objects(const std::vector<size_t>& object_idxs)
+@@ -22357,6 +22852,8 @@ void Plater::changed_objects(const std::vector<size_t>& object_idxs)
      if (object_idxs.empty())
          return;
  
@@ -23107,7 +24334,7 @@ index 0b67d1aa3e63ed5a853eca01f114ea0a068fa4cb..38eb67d66094cdd26582fa3ccdd4a34e
      p->partplate_list.invalidate_exclusion_volume_previews();
  
      for (size_t obj_idx : object_idxs) {
-@@ -23238,6 +23724,7 @@ void Plater::open_platesettings_dialog(wxCommandEvent& evt) {
+@@ -23238,6 +23735,7 @@ void Plater::open_platesettings_dialog(wxCommandEvent& evt) {
          auto bt_sel = dlg.get_bed_type_choice();
          if (old_bed_type != bt_sel) {
              curr_plate->set_bed_type(bt_sel);
@@ -23154,6 +24381,122 @@ index 1b066b964d47f0405cad83d3f2d7469dbb3b8562..7f29ba3a3352a39f955e76ad95cb3944
      int export_config_3mf(int plate_idx = -1, Export3mfProgressFn proFn = nullptr);
      //BBS jump to nonitor after print job finished
      void send_calibration_job_finished(wxCommandEvent &evt);
+diff --git a/src/slic3r/GUI/Preferences.cpp b/src/slic3r/GUI/Preferences.cpp
+index 93ee4c6fe4ed8e990958da9c7e4b952988622ef6..a689f7667f2d415ecf3acf128c7cbfee1a77c72e 100644
+--- a/src/slic3r/GUI/Preferences.cpp
++++ b/src/slic3r/GUI/Preferences.cpp
+@@ -1452,7 +1452,7 @@ wxBoxSizer* PreferencesDialog::create_item_link_association( wxString url_prefix
+     // TRN %s is a URL scheme, for example "prusaslicer".
+     wxString title = wxString::Format(_L("Associate %s://"), url_prefix);
+     // TRN The first %s is a URL scheme, for example "prusaslicer"; the second is a website name.
+-    wxString tooltip = wxString::Format(_L("Associate %s:// with OrcaSlicer so that Orca can open models from %s"), url_prefix, website_name);
++    wxString tooltip = wxString::Format(_L("Open %s:// model links from %s in this app."), url_prefix, website_name);
+ 
+     std::wstring registered_bin; // not used, just here to provide a ref to check fn
+     bool reg_to_current_instance = wxGetApp().check_url_association(url_prefix.ToStdWstring(), registered_bin);
+@@ -1702,12 +1702,12 @@ void PreferencesDialog::create_items()
+     g_sizer->Add(item_darkmode);
+ #endif
+ 
+-    auto item_single_instance  = create_item_checkbox(_L("Allow only one OrcaSlicer instance"),
++    auto item_single_instance  = create_item_checkbox(_L("Allow only one application instance"),
+     #if __APPLE__
+             _L("On OSX there is always only one instance of app running by default. However it is allowed to run multiple instances "
+                 "of same app from the command line. In such case this settings will allow only one instance."),
+     #else
+-            _L("If this is enabled, when starting OrcaSlicer and another instance of the same OrcaSlicer is already running, that instance will be reactivated instead."),
++            _L("Bring the existing application window forward when the app is opened again."),
+     #endif
+             "single_instance");
+     g_sizer->Add(item_single_instance);
+@@ -1897,14 +1897,14 @@ void PreferencesDialog::create_items()
+ 
+     auto item_auto_reslice = create_item_auto_reslice(
+         _L("Auto slice after changes"),
+-        _L("If enabled, OrcaSlicer will re-slice automatically whenever slicing-related settings change."),
++        _L("Re-slice automatically whenever slicing-related settings change."),
+         _L("Delay in seconds before auto slicing starts, allowing multiple edits to be grouped. Use 0 to slice immediately."));
+     g_sizer->Add(item_auto_reslice);
+ 
+     auto item_mix_print_high_low_temperature = create_item_checkbox(_L("Remove mixed temperature restriction"), _L("With this option enabled, you can print materials with a large temperature difference together."), "enable_high_low_temp_mixed_printing");
+     g_sizer->Add(item_mix_print_high_low_temperature);
+ 
+-    auto item_remember_print_action = create_item_checkbox(_L("Remember last print action"), _L("If enabled, OrcaSlicer will remember the last selected option in the print button's dropdown (e.g. Print, Export plate sliced file, Export G-code file) and use it as the default on next startup."), "remember_print_action");
++    auto item_remember_print_action = create_item_checkbox(_L("Remember last print action"), _L("Use the last selected print or export action as the default on the next startup."), "remember_print_action");
+     g_sizer->Add(item_remember_print_action);
+ 
+     //// CONTROL > Camera
+@@ -2236,8 +2236,10 @@ void PreferencesDialog::create_items()
+     //// ONLINE > Update & sync
+     g_sizer->Add(create_item_title(_L("Update & sync")), 1, wxEXPAND);
+ 
++#ifndef _WIN32
+     auto item_stable_updates   = create_item_checkbox(_L("Check for stable updates only"), "", "check_stable_update_only");
+     g_sizer->Add(item_stable_updates);
++#endif
+ 
+     auto item_user_sync        = create_item_checkbox(_L("Auto sync user presets (Printer/Filament/Process)"), "", "sync_user_preset");
+     g_sizer->Add(item_user_sync);
+@@ -2287,7 +2289,7 @@ void PreferencesDialog::create_items()
+         g_sizer = f_sizers.back();
+         g_sizer->AddGrowableCol(0, 1);
+ 
+-        g_sizer->Add(create_item_title(_L("Associate files to OrcaSlicer")), 1, wxEXPAND);
++        g_sizer->Add(create_item_title(_L("File associations")), 1, wxEXPAND);
+ 
+         auto item_open_default_apps = create_item_button(
+             _L("File associations for the Microsoft Store version are managed by Windows Settings."),
+@@ -2304,22 +2306,22 @@ void PreferencesDialog::create_items()
+     g_sizer->AddGrowableCol(0, 1);
+ 
+     //// ASSOCIATE > Extensions
+-    g_sizer->Add(create_item_title(_L("Associate files to OrcaSlicer")), 1, wxEXPAND);
++    g_sizer->Add(create_item_title(_L("File associations")), 1, wxEXPAND);
+ 
+-    auto item_associate_3mf    = create_item_checkbox(_L("Associate 3MF files to OrcaSlicer"), _L("If enabled, this sets OrcaSlicer as the default application to open 3MF files.") , "associate_3mf");
++    auto item_associate_3mf    = create_item_checkbox(_L("Associate 3MF files"), _L("Open 3MF files in this app by default.") , "associate_3mf");
+     g_sizer->Add(item_associate_3mf);
+ 
+-    auto item_associate_drc = create_item_checkbox(_L("Associate DRC files to OrcaSlicer"), _L("If enabled, sets OrcaSlicer as default application to open DRC files."), "associate_drc");
++    auto item_associate_drc = create_item_checkbox(_L("Associate DRC files"), _L("Open DRC files in this app by default."), "associate_drc");
+     g_sizer->Add(item_associate_drc);
+ 
+-    auto item_associate_stl    = create_item_checkbox(_L("Associate STL files to OrcaSlicer"), _L("If enabled, this sets OrcaSlicer as the default application to open STL files.") , "associate_stl");
++    auto item_associate_stl    = create_item_checkbox(_L("Associate STL files"), _L("Open STL files in this app by default.") , "associate_stl");
+     g_sizer->Add(item_associate_stl);
+ 
+-    auto item_associate_step   = create_item_checkbox(_L("Associate STEP files to OrcaSlicer"), _L("If enabled, this sets OrcaSlicer as the default application to open STEP files."), "associate_step");
++    auto item_associate_step   = create_item_checkbox(_L("Associate STEP files"), _L("Open STEP files in this app by default."), "associate_step");
+     g_sizer->Add(item_associate_step);
+ 
+     //// ASSOCIATE > WebLinks
+-    g_sizer->Add(create_item_title(_L("Associate web links to OrcaSlicer")), 1, wxEXPAND);
++    g_sizer->Add(create_item_title(_L("Web link associations")), 1, wxEXPAND);
+ 
+     auto associate_url_prusa   = create_item_link_association(L"prusaslicer", "Printables.com");
+     g_sizer->Add(associate_url_prusa);
+@@ -2370,7 +2372,7 @@ void PreferencesDialog::create_items()
+ 
+     auto item_plugin_printer_agents = create_item_checkbox(
+         _L("Use printer agents instead of print hosts"), _L(
+-            "Route print jobs for non-Bambu printers through printer plug-in agents instead of the classic print-host upload flow.\nWhen disabled, OrcaSlicer uses the legacy print-host behavior."),
++            "Route print jobs for non-Bambu printers through printer plug-in agents instead of the classic print-host upload flow.\nWhen disabled, jobs use the classic print-host upload flow."),
+         "use_printer_agents");
+     g_sizer->Add(item_plugin_printer_agents);
+ 
+diff --git a/src/slic3r/GUI/WebGuideDialog.cpp b/src/slic3r/GUI/WebGuideDialog.cpp
+index 033292c28d56425ad8c99225e3d45ded1123fbd0..7cdf04f73ad2bdce56dd5628706c44fa1bac3131 100644
+--- a/src/slic3r/GUI/WebGuideDialog.cpp
++++ b/src/slic3r/GUI/WebGuideDialog.cpp
+@@ -220,7 +220,7 @@ static wxString update_custom_filaments()
+ }
+ 
+ GuideFrame::GuideFrame(GUI_App *pGUI, long style)
+-    : DPIDialog((wxWindow *) (pGUI->mainframe), wxID_ANY, "OrcaSlicer", wxDefaultPosition, wxDefaultSize, style),
++    : DPIDialog((wxWindow *) (pGUI->mainframe), wxID_ANY, pGUI->GetAppDisplayName(), wxDefaultPosition, wxDefaultSize, style),
+ 	m_appconfig_new()
+ {
+     SetBackgroundColour(*wxWHITE);
 diff --git a/src/slic3r/Utils/Serial.cpp b/src/slic3r/Utils/Serial.cpp
 index b1bede2cbe2dc5979f16e0afd4828ed4774492df..34e3380386643f8126b65779486acc8b243a7728 100644
 --- a/src/slic3r/Utils/Serial.cpp
