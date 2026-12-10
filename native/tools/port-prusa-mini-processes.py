@@ -226,7 +226,11 @@ def main():
             if target.exists():
                 setting_id = json.loads(target.read_text(encoding="utf-8")).get("setting_id")
                 if setting_id:
-                    values["setting_id"] = setting_id
+                    identity = ("type", "name", "inherits", "from")
+                    ordered = {key: values[key] for key in identity}
+                    ordered["setting_id"] = setting_id
+                    ordered.update((key, value) for key, value in values.items() if key not in identity)
+                    values = ordered
             target.write_text(format_json(values), encoding="utf-8")
             for printer in values["compatible_printers"]:
                 by_printer.setdefault(printer, []).append(float(values["layer_height"]))

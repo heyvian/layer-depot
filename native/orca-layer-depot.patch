@@ -13435,7 +13435,7 @@ index 8168f195fa3577d94c434b31c487d4662abbd6fc..1bb61562f7de5bcd46379796ce442af7
  }
 diff --git a/resources/profiles/Prusa/process/0.05mm Detail @MINIIS 0.25 (PrusaSlicer).json b/resources/profiles/Prusa/process/0.05mm Detail @MINIIS 0.25 (PrusaSlicer).json
 new file mode 100644
-index 0000000000000000000000000000000000000000..c0b276aed75bf4aa24f44a4c8f908527c4eaa550
+index 0000000000000000000000000000000000000000..00911d285d39a8580012350a15c8fccee6b1bc4a
 --- /dev/null
 +++ b/resources/profiles/Prusa/process/0.05mm Detail @MINIIS 0.25 (PrusaSlicer).json	
 @@ -0,0 +1,71 @@
@@ -13444,6 +13444,7 @@ index 0000000000000000000000000000000000000000..c0b276aed75bf4aa24f44a4c8f908527
 +	"name": "0.05mm Detail @MINIIS 0.25 (PrusaSlicer)",
 +	"inherits": "process_common_miniis",
 +	"from": "system",
++	"setting_id": "rrBwXIKmAuzIN8dE",
 +	"instantiation": "true",
 +	"compatible_printers": [
 +		"Prusa MINIIS 0.25 nozzle"
@@ -13507,12 +13508,11 @@ index 0000000000000000000000000000000000000000..c0b276aed75bf4aa24f44a4c8f908527
 +	"enable_prime_tower": "0",
 +	"overhang_2_4_speed": "30",
 +	"overhang_3_4_speed": "25",
-+	"resolution": "0.008",
-+	"setting_id": "rrBwXIKmAuzIN8dE"
++	"resolution": "0.008"
 +}
 diff --git a/resources/profiles/Prusa/process/0.05mm Detail @MK4 0.25 (PrusaSlicer).json b/resources/profiles/Prusa/process/0.05mm Detail @MK4 0.25 (PrusaSlicer).json
 new file mode 100644
-index 0000000000000000000000000000000000000000..421270faff7165808d7f967cf7f6804657379be2
+index 0000000000000000000000000000000000000000..efade1688c5a78df0764c013714504f8ff27ac5b
 --- /dev/null
 +++ b/resources/profiles/Prusa/process/0.05mm Detail @MK4 0.25 (PrusaSlicer).json	
 @@ -0,0 +1,85 @@
@@ -13521,6 +13521,7 @@ index 0000000000000000000000000000000000000000..421270faff7165808d7f967cf7f68046
 +	"name": "0.05mm Detail @MK4 0.25 (PrusaSlicer)",
 +	"inherits": "fdm_process_common",
 +	"from": "system",
++	"setting_id": "jLYEaEbGV1NaODvB",
 +	"instantiation": "true",
 +	"compatible_printers": [
 +		"Prusa MK4 0.25 nozzle"
@@ -13598,12 +13599,11 @@ index 0000000000000000000000000000000000000000..421270faff7165808d7f967cf7f68046
 +	"overhang_2_4_speed": "30",
 +	"overhang_3_4_speed": "25",
 +	"overhang_4_4_speed": "15",
-+	"resolution": "0.008",
-+	"setting_id": "jLYEaEbGV1NaODvB"
++	"resolution": "0.008"
 +}
 diff --git a/resources/profiles/Prusa/process/0.05mm Ultradetail @MINI (PrusaSlicer).json b/resources/profiles/Prusa/process/0.05mm Ultradetail @MINI (PrusaSlicer).json
 new file mode 100644
-index 0000000000000000000000000000000000000000..b2c61d6b9fdf9ed8717d7cfedd2089da64db9118
+index 0000000000000000000000000000000000000000..3cf8b4d08010a63f424c35986a5ab519a37a58bb
 --- /dev/null
 +++ b/resources/profiles/Prusa/process/0.05mm Ultradetail @MINI (PrusaSlicer).json	
 @@ -0,0 +1,75 @@
@@ -13612,6 +13612,7 @@ index 0000000000000000000000000000000000000000..b2c61d6b9fdf9ed8717d7cfedd2089da
 +	"name": "0.05mm Ultradetail @MINI (PrusaSlicer)",
 +	"inherits": "fdm_process_common",
 +	"from": "system",
++	"setting_id": "JA9uz7xyPV8aMiQa",
 +	"instantiation": "true",
 +	"compatible_printers": [
 +		"Prusa MINI 0.4 nozzle"
@@ -13679,12 +13680,11 @@ index 0000000000000000000000000000000000000000..b2c61d6b9fdf9ed8717d7cfedd2089da
 +	"enable_overhang_speed": "1",
 +	"enable_prime_tower": "0",
 +	"enable_arc_fitting": "1",
-+	"brim_type": "no_brim",
-+	"setting_id": "JA9uz7xyPV8aMiQa"
++	"brim_type": "no_brim"
 +}
 diff --git a/resources/profiles/Prusa/process/0.05mm Ultradetail @MINI 0.25 (PrusaSlicer).json b/resources/profiles/Prusa/process/0.05mm Ultradetail @MINI 0.25 (PrusaSlicer).json
 new file mode 100644
-index 0000000000000000000000000000000000000000..1bc9b214dddaf7e83cd2cf49378bcc07d7a0de38
+index 0000000000000000000000000000000000000000..b67e3d470104ffcfc0c35a8fafb04f10c16d1bc4
 --- /dev/null
 +++ b/resources/profiles/Prusa/process/0.05mm Ultradetail @MINI 0.25 (PrusaSlicer).json	
 @@ -0,0 +1,75 @@
@@ -13693,6 +13693,7 @@ index 0000000000000000000000000000000000000000..1bc9b214dddaf7e83cd2cf49378bcc07
 +	"name": "0.05mm Ultradetail @MINI 0.25 (PrusaSlicer)",
 +	"inherits": "fdm_process_common",
 +	"from": "system",
++	"setting_id": "mhzX8Tl5x8a6VuOB",
 +	"instantiation": "true",
 +	"compatible_printers": [
 +		"Prusa MINI 0.25 nozzle"
@@ -13760,12 +13761,11 @@ index 0000000000000000000000000000000000000000..1bc9b214dddaf7e83cd2cf49378bcc07
 +	"enable_overhang_speed": "1",
 +	"enable_prime_tower": "0",
 +	"enable_arc_fitting": "1",
-+	"brim_type": "no_brim",
-+	"setting_id": "mhzX8Tl5x8a6VuOB"
++	"brim_type": "no_brim"
 +}
 diff --git a/resources/profiles/Prusa/process/0.07mm Detail @MINIIS 0.25 (PrusaSlicer).json b/resources/profiles/Prusa/process/0.07mm Detail @MINIIS 0.25 (PrusaSlicer).json
 new file mode 100644
-index 0000000000000000000000000000000000000000..21f55ff5f5876a5dfcdce20596eda6697aa825d4
+index 0000000000000000000000000000000000000000..ff711f8c76ce4ab602a4915115f2405d221b0c3c
 --- /dev/null
 +++ b/resources/profiles/Prusa/process/0.07mm Detail @MINIIS 0.25 (PrusaSlicer).json	
 @@ -0,0 +1,70 @@
@@ -13774,6 +13774,7 @@ index 0000000000000000000000000000000000000000..21f55ff5f5876a5dfcdce20596eda669
 +	"name": "0.07mm Detail @MINIIS 0.25 (PrusaSlicer)",
 +	"inherits": "process_common_miniis",
 +	"from": "system",
++	"setting_id": "9tqhBNanaBPEakJO",
 +	"instantiation": "true",
 +	"compatible_printers": [
 +		"Prusa MINIIS 0.25 nozzle"
@@ -13836,12 +13837,11 @@ index 0000000000000000000000000000000000000000..21f55ff5f5876a5dfcdce20596eda669
 +	"enable_prime_tower": "0",
 +	"overhang_2_4_speed": "30",
 +	"overhang_3_4_speed": "25",
-+	"resolution": "0.008",
-+	"setting_id": "9tqhBNanaBPEakJO"
++	"resolution": "0.008"
 +}
 diff --git a/resources/profiles/Prusa/process/0.07mm Detail @MK4 0.25 (PrusaSlicer).json b/resources/profiles/Prusa/process/0.07mm Detail @MK4 0.25 (PrusaSlicer).json
 new file mode 100644
-index 0000000000000000000000000000000000000000..a43bce65a22df81c34515498ab40ce2b522bd4f2
+index 0000000000000000000000000000000000000000..962a22b571dd52eaa899754e72798a5a081e566b
 --- /dev/null
 +++ b/resources/profiles/Prusa/process/0.07mm Detail @MK4 0.25 (PrusaSlicer).json	
 @@ -0,0 +1,85 @@
@@ -13850,6 +13850,7 @@ index 0000000000000000000000000000000000000000..a43bce65a22df81c34515498ab40ce2b
 +	"name": "0.07mm Detail @MK4 0.25 (PrusaSlicer)",
 +	"inherits": "fdm_process_common",
 +	"from": "system",
++	"setting_id": "hkQ0x2ESipm9ZGSn",
 +	"instantiation": "true",
 +	"compatible_printers": [
 +		"Prusa MK4 0.25 nozzle"
@@ -13927,12 +13928,11 @@ index 0000000000000000000000000000000000000000..a43bce65a22df81c34515498ab40ce2b
 +	"overhang_2_4_speed": "30",
 +	"overhang_3_4_speed": "25",
 +	"overhang_4_4_speed": "15",
-+	"resolution": "0.008",
-+	"setting_id": "hkQ0x2ESipm9ZGSn"
++	"resolution": "0.008"
 +}
 diff --git a/resources/profiles/Prusa/process/0.07mm Ultradetail @MINI (PrusaSlicer).json b/resources/profiles/Prusa/process/0.07mm Ultradetail @MINI (PrusaSlicer).json
 new file mode 100644
-index 0000000000000000000000000000000000000000..846a11668e9deab75cf7cda5dd6fbac6e811cbd7
+index 0000000000000000000000000000000000000000..7292f702ab3049806e5cbc9afad4d6803ea566a3
 --- /dev/null
 +++ b/resources/profiles/Prusa/process/0.07mm Ultradetail @MINI (PrusaSlicer).json	
 @@ -0,0 +1,75 @@
@@ -13941,6 +13941,7 @@ index 0000000000000000000000000000000000000000..846a11668e9deab75cf7cda5dd6fbac6
 +	"name": "0.07mm Ultradetail @MINI (PrusaSlicer)",
 +	"inherits": "fdm_process_common",
 +	"from": "system",
++	"setting_id": "Z2zznT583Kn0LCLx",
 +	"instantiation": "true",
 +	"compatible_printers": [
 +		"Prusa MINI 0.4 nozzle"
@@ -14008,12 +14009,11 @@ index 0000000000000000000000000000000000000000..846a11668e9deab75cf7cda5dd6fbac6
 +	"enable_overhang_speed": "1",
 +	"enable_prime_tower": "0",
 +	"enable_arc_fitting": "1",
-+	"brim_type": "no_brim",
-+	"setting_id": "Z2zznT583Kn0LCLx"
++	"brim_type": "no_brim"
 +}
 diff --git a/resources/profiles/Prusa/process/0.07mm Ultradetail @MINI 0.25 (PrusaSlicer).json b/resources/profiles/Prusa/process/0.07mm Ultradetail @MINI 0.25 (PrusaSlicer).json
 new file mode 100644
-index 0000000000000000000000000000000000000000..7a25b082a557f82cf2d50c9876d5d54de10d0fd8
+index 0000000000000000000000000000000000000000..68acde9c7a1d04c442bb7a5c146c94c73882761f
 --- /dev/null
 +++ b/resources/profiles/Prusa/process/0.07mm Ultradetail @MINI 0.25 (PrusaSlicer).json	
 @@ -0,0 +1,75 @@
@@ -14022,6 +14022,7 @@ index 0000000000000000000000000000000000000000..7a25b082a557f82cf2d50c9876d5d54d
 +	"name": "0.07mm Ultradetail @MINI 0.25 (PrusaSlicer)",
 +	"inherits": "fdm_process_common",
 +	"from": "system",
++	"setting_id": "lKNgaP2I5njK5KP3",
 +	"instantiation": "true",
 +	"compatible_printers": [
 +		"Prusa MINI 0.25 nozzle"
@@ -14089,12 +14090,11 @@ index 0000000000000000000000000000000000000000..7a25b082a557f82cf2d50c9876d5d54d
 +	"enable_overhang_speed": "1",
 +	"enable_prime_tower": "0",
 +	"enable_arc_fitting": "1",
-+	"brim_type": "no_brim",
-+	"setting_id": "lKNgaP2I5njK5KP3"
++	"brim_type": "no_brim"
 +}
 diff --git a/resources/profiles/Prusa/process/0.10mm Detail @MINI (PrusaSlicer).json b/resources/profiles/Prusa/process/0.10mm Detail @MINI (PrusaSlicer).json
 new file mode 100644
-index 0000000000000000000000000000000000000000..988f3148b3a06357197623e1ae12c7a70b72b191
+index 0000000000000000000000000000000000000000..f1cd5241d3550c1f5ec79d03743eaea326987468
 --- /dev/null
 +++ b/resources/profiles/Prusa/process/0.10mm Detail @MINI (PrusaSlicer).json	
 @@ -0,0 +1,74 @@
@@ -14103,6 +14103,7 @@ index 0000000000000000000000000000000000000000..988f3148b3a06357197623e1ae12c7a7
 +	"name": "0.10mm Detail @MINI (PrusaSlicer)",
 +	"inherits": "fdm_process_common",
 +	"from": "system",
++	"setting_id": "D97f73AHh80CkYia",
 +	"instantiation": "true",
 +	"compatible_printers": [
 +		"Prusa MINI 0.4 nozzle"
@@ -14169,12 +14170,11 @@ index 0000000000000000000000000000000000000000..988f3148b3a06357197623e1ae12c7a7
 +	"enable_overhang_speed": "1",
 +	"enable_prime_tower": "0",
 +	"enable_arc_fitting": "1",
-+	"brim_type": "no_brim",
-+	"setting_id": "D97f73AHh80CkYia"
++	"brim_type": "no_brim"
 +}
 diff --git a/resources/profiles/Prusa/process/0.10mm Detail @MINI 0.25 (PrusaSlicer).json b/resources/profiles/Prusa/process/0.10mm Detail @MINI 0.25 (PrusaSlicer).json
 new file mode 100644
-index 0000000000000000000000000000000000000000..0b41a01bb38775eafada005b560ae4231882eaa1
+index 0000000000000000000000000000000000000000..6368d778c48f57b64afc0bdd51a34004b4f2627b
 --- /dev/null
 +++ b/resources/profiles/Prusa/process/0.10mm Detail @MINI 0.25 (PrusaSlicer).json	
 @@ -0,0 +1,74 @@
@@ -14183,6 +14183,7 @@ index 0000000000000000000000000000000000000000..0b41a01bb38775eafada005b560ae423
 +	"name": "0.10mm Detail @MINI 0.25 (PrusaSlicer)",
 +	"inherits": "fdm_process_common",
 +	"from": "system",
++	"setting_id": "bhNOPSL2F0eCGnvY",
 +	"instantiation": "true",
 +	"compatible_printers": [
 +		"Prusa MINI 0.25 nozzle"
@@ -14249,12 +14250,11 @@ index 0000000000000000000000000000000000000000..0b41a01bb38775eafada005b560ae423
 +	"enable_overhang_speed": "1",
 +	"enable_prime_tower": "0",
 +	"enable_arc_fitting": "1",
-+	"brim_type": "no_brim",
-+	"setting_id": "bhNOPSL2F0eCGnvY"
++	"brim_type": "no_brim"
 +}
 diff --git a/resources/profiles/Prusa/process/0.10mm Fast Detail @MINIIS (PrusaSlicer).json b/resources/profiles/Prusa/process/0.10mm Fast Detail @MINIIS (PrusaSlicer).json
 new file mode 100644
-index 0000000000000000000000000000000000000000..4b382a80391e1ed55c1e13c9ed0d7f2767618c8d
+index 0000000000000000000000000000000000000000..63f9c859d05bc3bd6098b96b5f74199e39424146
 --- /dev/null
 +++ b/resources/profiles/Prusa/process/0.10mm Fast Detail @MINIIS (PrusaSlicer).json	
 @@ -0,0 +1,55 @@
@@ -14263,6 +14263,7 @@ index 0000000000000000000000000000000000000000..4b382a80391e1ed55c1e13c9ed0d7f27
 +	"name": "0.10mm Fast Detail @MINIIS (PrusaSlicer)",
 +	"inherits": "process_common_miniis",
 +	"from": "system",
++	"setting_id": "EFS1Uwtj4cOEBaJi",
 +	"instantiation": "true",
 +	"compatible_printers": [
 +		"Prusa MINIIS 0.4 nozzle"
@@ -14310,12 +14311,11 @@ index 0000000000000000000000000000000000000000..4b382a80391e1ed55c1e13c9ed0d7f27
 +	"enable_overhang_speed": "1",
 +	"enable_prime_tower": "0",
 +	"overhang_1_4_speed": "60",
-+	"resolution": "0.008",
-+	"setting_id": "EFS1Uwtj4cOEBaJi"
++	"resolution": "0.008"
 +}
 diff --git a/resources/profiles/Prusa/process/0.10mm Fast Detail @MK4 0.4 (PrusaSlicer).json b/resources/profiles/Prusa/process/0.10mm Fast Detail @MK4 0.4 (PrusaSlicer).json
 new file mode 100644
-index 0000000000000000000000000000000000000000..4bc4778ec53e47a8ccf520e3c82da01359e0b322
+index 0000000000000000000000000000000000000000..51bdf0dd3d104d6bd8b2e61c04b950dfcfadb8e1
 --- /dev/null
 +++ b/resources/profiles/Prusa/process/0.10mm Fast Detail @MK4 0.4 (PrusaSlicer).json	
 @@ -0,0 +1,87 @@
@@ -14324,6 +14324,7 @@ index 0000000000000000000000000000000000000000..4bc4778ec53e47a8ccf520e3c82da013
 +	"name": "0.10mm Fast Detail @MK4 0.4 (PrusaSlicer)",
 +	"inherits": "fdm_process_common",
 +	"from": "system",
++	"setting_id": "KVNXcXiCWn5gyi6V",
 +	"instantiation": "true",
 +	"compatible_printers": [
 +		"Prusa MK4 0.4 nozzle"
@@ -14403,12 +14404,11 @@ index 0000000000000000000000000000000000000000..4bc4778ec53e47a8ccf520e3c82da013
 +	"overhang_2_4_speed": "30",
 +	"overhang_3_4_speed": "25",
 +	"overhang_4_4_speed": "15",
-+	"resolution": "0.008",
-+	"setting_id": "KVNXcXiCWn5gyi6V"
++	"resolution": "0.008"
 +}
 diff --git a/resources/profiles/Prusa/process/0.12mm Speed @MINIIS 0.25 (PrusaSlicer).json b/resources/profiles/Prusa/process/0.12mm Speed @MINIIS 0.25 (PrusaSlicer).json
 new file mode 100644
-index 0000000000000000000000000000000000000000..a3fc14d512b9300e9545ecb15853c849fb2cf2d5
+index 0000000000000000000000000000000000000000..0f4c623c84b99d37ec37d6e78918ca7a3a68daa7
 --- /dev/null
 +++ b/resources/profiles/Prusa/process/0.12mm Speed @MINIIS 0.25 (PrusaSlicer).json	
 @@ -0,0 +1,66 @@
@@ -14417,6 +14417,7 @@ index 0000000000000000000000000000000000000000..a3fc14d512b9300e9545ecb15853c849
 +	"name": "0.12mm Speed @MINIIS 0.25 (PrusaSlicer)",
 +	"inherits": "process_common_miniis",
 +	"from": "system",
++	"setting_id": "ZIRmemIhC8S3kAA4",
 +	"instantiation": "true",
 +	"compatible_printers": [
 +		"Prusa MINIIS 0.25 nozzle"
@@ -14475,12 +14476,11 @@ index 0000000000000000000000000000000000000000..a3fc14d512b9300e9545ecb15853c849
 +	"enable_prime_tower": "0",
 +	"overhang_2_4_speed": "30",
 +	"overhang_3_4_speed": "25",
-+	"resolution": "0.008",
-+	"setting_id": "ZIRmemIhC8S3kAA4"
++	"resolution": "0.008"
 +}
 diff --git a/resources/profiles/Prusa/process/0.12mm Speed @MK4 0.25 (PrusaSlicer).json b/resources/profiles/Prusa/process/0.12mm Speed @MK4 0.25 (PrusaSlicer).json
 new file mode 100644
-index 0000000000000000000000000000000000000000..00b79a8969aa0f78f57d954aea6195db7a49b060
+index 0000000000000000000000000000000000000000..9435ba46c6db24ea11dbcf6b4a81cd44deb564f9
 --- /dev/null
 +++ b/resources/profiles/Prusa/process/0.12mm Speed @MK4 0.25 (PrusaSlicer).json	
 @@ -0,0 +1,85 @@
@@ -14489,6 +14489,7 @@ index 0000000000000000000000000000000000000000..00b79a8969aa0f78f57d954aea6195db
 +	"name": "0.12mm Speed @MK4 0.25 (PrusaSlicer)",
 +	"inherits": "fdm_process_common",
 +	"from": "system",
++	"setting_id": "4OTNgDTguFLhOT1B",
 +	"instantiation": "true",
 +	"compatible_printers": [
 +		"Prusa MK4 0.25 nozzle"
@@ -14566,12 +14567,11 @@ index 0000000000000000000000000000000000000000..00b79a8969aa0f78f57d954aea6195db
 +	"overhang_2_4_speed": "30",
 +	"overhang_3_4_speed": "25",
 +	"overhang_4_4_speed": "15",
-+	"resolution": "0.008",
-+	"setting_id": "4OTNgDTguFLhOT1B"
++	"resolution": "0.008"
 +}
 diff --git a/resources/profiles/Prusa/process/0.12mm Structural @MINIIS 0.25 (PrusaSlicer).json b/resources/profiles/Prusa/process/0.12mm Structural @MINIIS 0.25 (PrusaSlicer).json
 new file mode 100644
-index 0000000000000000000000000000000000000000..b5cd32f86c890a45c88575edfce416c06059c96e
+index 0000000000000000000000000000000000000000..0a1746014f870c156dfbfdc81c2591900f2042ae
 --- /dev/null
 +++ b/resources/profiles/Prusa/process/0.12mm Structural @MINIIS 0.25 (PrusaSlicer).json	
 @@ -0,0 +1,66 @@
@@ -14580,6 +14580,7 @@ index 0000000000000000000000000000000000000000..b5cd32f86c890a45c88575edfce416c0
 +	"name": "0.12mm Structural @MINIIS 0.25 (PrusaSlicer)",
 +	"inherits": "process_common_miniis",
 +	"from": "system",
++	"setting_id": "5HdmrHa1CEz39QYC",
 +	"instantiation": "true",
 +	"compatible_printers": [
 +		"Prusa MINIIS 0.25 nozzle"
@@ -14638,12 +14639,11 @@ index 0000000000000000000000000000000000000000..b5cd32f86c890a45c88575edfce416c0
 +	"enable_prime_tower": "0",
 +	"overhang_2_4_speed": "30",
 +	"overhang_3_4_speed": "25",
-+	"resolution": "0.008",
-+	"setting_id": "5HdmrHa1CEz39QYC"
++	"resolution": "0.008"
 +}
 diff --git a/resources/profiles/Prusa/process/0.12mm Structural @MK4 0.25 (PrusaSlicer).json b/resources/profiles/Prusa/process/0.12mm Structural @MK4 0.25 (PrusaSlicer).json
 new file mode 100644
-index 0000000000000000000000000000000000000000..ab7f82b34badb60d4d2042b90d0becc7540e6553
+index 0000000000000000000000000000000000000000..d5c59a11615be7dff379c96b63a98f424ffb1180
 --- /dev/null
 +++ b/resources/profiles/Prusa/process/0.12mm Structural @MK4 0.25 (PrusaSlicer).json	
 @@ -0,0 +1,85 @@
@@ -14652,6 +14652,7 @@ index 0000000000000000000000000000000000000000..ab7f82b34badb60d4d2042b90d0becc7
 +	"name": "0.12mm Structural @MK4 0.25 (PrusaSlicer)",
 +	"inherits": "fdm_process_common",
 +	"from": "system",
++	"setting_id": "RTHCNrz2NDmuxMy2",
 +	"instantiation": "true",
 +	"compatible_printers": [
 +		"Prusa MK4 0.25 nozzle"
@@ -14729,12 +14730,11 @@ index 0000000000000000000000000000000000000000..ab7f82b34badb60d4d2042b90d0becc7
 +	"overhang_2_4_speed": "30",
 +	"overhang_3_4_speed": "25",
 +	"overhang_4_4_speed": "15",
-+	"resolution": "0.008",
-+	"setting_id": "RTHCNrz2NDmuxMy2"
++	"resolution": "0.008"
 +}
 diff --git a/resources/profiles/Prusa/process/0.15mm Detail @MINI 0.6 (PrusaSlicer).json b/resources/profiles/Prusa/process/0.15mm Detail @MINI 0.6 (PrusaSlicer).json
 new file mode 100644
-index 0000000000000000000000000000000000000000..04d9281641378d23d863f6a37f1855f8e87d8a30
+index 0000000000000000000000000000000000000000..f307a1ff6850f84c6811932c262b41c08e798968
 --- /dev/null
 +++ b/resources/profiles/Prusa/process/0.15mm Detail @MINI 0.6 (PrusaSlicer).json	
 @@ -0,0 +1,75 @@
@@ -14743,6 +14743,7 @@ index 0000000000000000000000000000000000000000..04d9281641378d23d863f6a37f1855f8
 +	"name": "0.15mm Detail @MINI 0.6 (PrusaSlicer)",
 +	"inherits": "fdm_process_common",
 +	"from": "system",
++	"setting_id": "wF5aODJ4bjBRMQYe",
 +	"instantiation": "true",
 +	"compatible_printers": [
 +		"Prusa MINI 0.6 nozzle"
@@ -14810,12 +14811,11 @@ index 0000000000000000000000000000000000000000..04d9281641378d23d863f6a37f1855f8
 +	"support_bottom_z_distance": "0.22",
 +	"enable_overhang_speed": "1",
 +	"enable_prime_tower": "0",
-+	"brim_type": "no_brim",
-+	"setting_id": "wF5aODJ4bjBRMQYe"
++	"brim_type": "no_brim"
 +}
 diff --git a/resources/profiles/Prusa/process/0.15mm Quality @MINI (PrusaSlicer).json b/resources/profiles/Prusa/process/0.15mm Quality @MINI (PrusaSlicer).json
 new file mode 100644
-index 0000000000000000000000000000000000000000..447d3c842caa4925d9501a9dde182bfdd5c74859
+index 0000000000000000000000000000000000000000..23ffb982eb476f8bcd8c03a925e686fdfe3a66a8
 --- /dev/null
 +++ b/resources/profiles/Prusa/process/0.15mm Quality @MINI (PrusaSlicer).json	
 @@ -0,0 +1,73 @@
@@ -14824,6 +14824,7 @@ index 0000000000000000000000000000000000000000..447d3c842caa4925d9501a9dde182bfd
 +	"name": "0.15mm Quality @MINI (PrusaSlicer)",
 +	"inherits": "fdm_process_common",
 +	"from": "system",
++	"setting_id": "O3LFNufqvFvC6zs7",
 +	"instantiation": "true",
 +	"compatible_printers": [
 +		"Prusa MINI 0.4 nozzle"
@@ -14889,12 +14890,11 @@ index 0000000000000000000000000000000000000000..447d3c842caa4925d9501a9dde182bfd
 +	"enable_overhang_speed": "1",
 +	"enable_prime_tower": "0",
 +	"enable_arc_fitting": "1",
-+	"brim_type": "no_brim",
-+	"setting_id": "O3LFNufqvFvC6zs7"
++	"brim_type": "no_brim"
 +}
 diff --git a/resources/profiles/Prusa/process/0.15mm Quality @MINI 0.25 (PrusaSlicer).json b/resources/profiles/Prusa/process/0.15mm Quality @MINI 0.25 (PrusaSlicer).json
 new file mode 100644
-index 0000000000000000000000000000000000000000..b3baa7b43a2892c92388832928cf5fecb16d179e
+index 0000000000000000000000000000000000000000..a50d2413187c3e97ac1929e839df950b20bb08af
 --- /dev/null
 +++ b/resources/profiles/Prusa/process/0.15mm Quality @MINI 0.25 (PrusaSlicer).json	
 @@ -0,0 +1,74 @@
@@ -14903,6 +14903,7 @@ index 0000000000000000000000000000000000000000..b3baa7b43a2892c92388832928cf5fec
 +	"name": "0.15mm Quality @MINI 0.25 (PrusaSlicer)",
 +	"inherits": "fdm_process_common",
 +	"from": "system",
++	"setting_id": "NffcMwtMILlg6r50",
 +	"instantiation": "true",
 +	"compatible_printers": [
 +		"Prusa MINI 0.25 nozzle"
@@ -14969,12 +14970,11 @@ index 0000000000000000000000000000000000000000..b3baa7b43a2892c92388832928cf5fec
 +	"enable_overhang_speed": "1",
 +	"enable_prime_tower": "0",
 +	"enable_arc_fitting": "1",
-+	"brim_type": "no_brim",
-+	"setting_id": "NffcMwtMILlg6r50"
++	"brim_type": "no_brim"
 +}
 diff --git a/resources/profiles/Prusa/process/0.15mm Speed @MINI (PrusaSlicer).json b/resources/profiles/Prusa/process/0.15mm Speed @MINI (PrusaSlicer).json
 new file mode 100644
-index 0000000000000000000000000000000000000000..5adcfec70a38a6c4d47b5dd53be84163ae7e48fb
+index 0000000000000000000000000000000000000000..646603c89bbc8cdb32eaac01fbe4f6078234164a
 --- /dev/null
 +++ b/resources/profiles/Prusa/process/0.15mm Speed @MINI (PrusaSlicer).json	
 @@ -0,0 +1,72 @@
@@ -14983,6 +14983,7 @@ index 0000000000000000000000000000000000000000..5adcfec70a38a6c4d47b5dd53be84163
 +	"name": "0.15mm Speed @MINI (PrusaSlicer)",
 +	"inherits": "fdm_process_common",
 +	"from": "system",
++	"setting_id": "w3NG8hpnjjaUdCJ3",
 +	"instantiation": "true",
 +	"compatible_printers": [
 +		"Prusa MINI 0.4 nozzle"
@@ -15047,12 +15048,11 @@ index 0000000000000000000000000000000000000000..5adcfec70a38a6c4d47b5dd53be84163
 +	"enable_overhang_speed": "1",
 +	"enable_prime_tower": "0",
 +	"enable_arc_fitting": "1",
-+	"brim_type": "no_brim",
-+	"setting_id": "w3NG8hpnjjaUdCJ3"
++	"brim_type": "no_brim"
 +}
 diff --git a/resources/profiles/Prusa/process/0.15mm Speed @MINIIS (PrusaSlicer).json b/resources/profiles/Prusa/process/0.15mm Speed @MINIIS (PrusaSlicer).json
 new file mode 100644
-index 0000000000000000000000000000000000000000..12e6c34dde083f47bf01b0593817950e35d2b7f8
+index 0000000000000000000000000000000000000000..c9d01ba26b05ec996574b6413afc4e9464f797a5
 --- /dev/null
 +++ b/resources/profiles/Prusa/process/0.15mm Speed @MINIIS (PrusaSlicer).json	
 @@ -0,0 +1,58 @@
@@ -15061,6 +15061,7 @@ index 0000000000000000000000000000000000000000..12e6c34dde083f47bf01b0593817950e
 +	"name": "0.15mm Speed @MINIIS (PrusaSlicer)",
 +	"inherits": "process_common_miniis",
 +	"from": "system",
++	"setting_id": "5ewiNYbSZTKhwIPW",
 +	"instantiation": "true",
 +	"compatible_printers": [
 +		"Prusa MINIIS 0.4 nozzle"
@@ -15111,12 +15112,11 @@ index 0000000000000000000000000000000000000000..12e6c34dde083f47bf01b0593817950e
 +	"enable_overhang_speed": "1",
 +	"enable_prime_tower": "0",
 +	"overhang_1_4_speed": "60",
-+	"resolution": "0.008",
-+	"setting_id": "5ewiNYbSZTKhwIPW"
++	"resolution": "0.008"
 +}
 diff --git a/resources/profiles/Prusa/process/0.15mm Speed @MINIIS 0.25 (PrusaSlicer).json b/resources/profiles/Prusa/process/0.15mm Speed @MINIIS 0.25 (PrusaSlicer).json
 new file mode 100644
-index 0000000000000000000000000000000000000000..d65fe06268e09e9dc54582a3f98d584aaf66c19d
+index 0000000000000000000000000000000000000000..5691362c8b0007d3a13e9a96362c3c71deac7630
 --- /dev/null
 +++ b/resources/profiles/Prusa/process/0.15mm Speed @MINIIS 0.25 (PrusaSlicer).json	
 @@ -0,0 +1,66 @@
@@ -15125,6 +15125,7 @@ index 0000000000000000000000000000000000000000..d65fe06268e09e9dc54582a3f98d584a
 +	"name": "0.15mm Speed @MINIIS 0.25 (PrusaSlicer)",
 +	"inherits": "process_common_miniis",
 +	"from": "system",
++	"setting_id": "3vhXXR4vLHJjDMox",
 +	"instantiation": "true",
 +	"compatible_printers": [
 +		"Prusa MINIIS 0.25 nozzle"
@@ -15183,12 +15184,11 @@ index 0000000000000000000000000000000000000000..d65fe06268e09e9dc54582a3f98d584a
 +	"enable_prime_tower": "0",
 +	"overhang_2_4_speed": "30",
 +	"overhang_3_4_speed": "25",
-+	"resolution": "0.008",
-+	"setting_id": "3vhXXR4vLHJjDMox"
++	"resolution": "0.008"
 +}
 diff --git a/resources/profiles/Prusa/process/0.15mm Speed @MK3S (PrusaSlicer).json b/resources/profiles/Prusa/process/0.15mm Speed @MK3S (PrusaSlicer).json
 new file mode 100644
-index 0000000000000000000000000000000000000000..bf82c74973cbad84eed42d679d6cab832a851415
+index 0000000000000000000000000000000000000000..cdcfd9fffa908a9ea5e010d5bb79e73637574168
 --- /dev/null
 +++ b/resources/profiles/Prusa/process/0.15mm Speed @MK3S (PrusaSlicer).json	
 @@ -0,0 +1,68 @@
@@ -15197,6 +15197,7 @@ index 0000000000000000000000000000000000000000..bf82c74973cbad84eed42d679d6cab83
 +	"name": "0.15mm Speed @MK3S (PrusaSlicer)",
 +	"inherits": "fdm_process_common",
 +	"from": "system",
++	"setting_id": "DZATk15OMlaTnvYm",
 +	"instantiation": "true",
 +	"compatible_printers": [
 +		"Prusa MK3S 0.4 nozzle"
@@ -15257,12 +15258,11 @@ index 0000000000000000000000000000000000000000..bf82c74973cbad84eed42d679d6cab83
 +	"support_object_xy_distance": "0.27",
 +	"enable_overhang_speed": "1",
 +	"enable_prime_tower": "0",
-+	"brim_type": "no_brim",
-+	"setting_id": "DZATk15OMlaTnvYm"
++	"brim_type": "no_brim"
 +}
 diff --git a/resources/profiles/Prusa/process/0.15mm Speed @MK4 0.25 (PrusaSlicer).json b/resources/profiles/Prusa/process/0.15mm Speed @MK4 0.25 (PrusaSlicer).json
 new file mode 100644
-index 0000000000000000000000000000000000000000..71a0915f4552d072b18f5cda2eb7211dfe26b2a6
+index 0000000000000000000000000000000000000000..574701eb85d370a212de98c1df67a8ea54e7ab02
 --- /dev/null
 +++ b/resources/profiles/Prusa/process/0.15mm Speed @MK4 0.25 (PrusaSlicer).json	
 @@ -0,0 +1,85 @@
@@ -15271,6 +15271,7 @@ index 0000000000000000000000000000000000000000..71a0915f4552d072b18f5cda2eb7211d
 +	"name": "0.15mm Speed @MK4 0.25 (PrusaSlicer)",
 +	"inherits": "fdm_process_common",
 +	"from": "system",
++	"setting_id": "bnigLHOgTLJO3B22",
 +	"instantiation": "true",
 +	"compatible_printers": [
 +		"Prusa MK4 0.25 nozzle"
@@ -15348,12 +15349,11 @@ index 0000000000000000000000000000000000000000..71a0915f4552d072b18f5cda2eb7211d
 +	"overhang_2_4_speed": "30",
 +	"overhang_3_4_speed": "25",
 +	"overhang_4_4_speed": "15",
-+	"resolution": "0.008",
-+	"setting_id": "bnigLHOgTLJO3B22"
++	"resolution": "0.008"
 +}
 diff --git a/resources/profiles/Prusa/process/0.15mm Speed @MK4 0.4 (PrusaSlicer).json b/resources/profiles/Prusa/process/0.15mm Speed @MK4 0.4 (PrusaSlicer).json
 new file mode 100644
-index 0000000000000000000000000000000000000000..209fbe3549265a74603c2d0fa664dc7b3fa948ee
+index 0000000000000000000000000000000000000000..1c1dd5ad97e3d2506c2ec1019022c3ddc562f7c5
 --- /dev/null
 +++ b/resources/profiles/Prusa/process/0.15mm Speed @MK4 0.4 (PrusaSlicer).json	
 @@ -0,0 +1,87 @@
@@ -15362,6 +15362,7 @@ index 0000000000000000000000000000000000000000..209fbe3549265a74603c2d0fa664dc7b
 +	"name": "0.15mm Speed @MK4 0.4 (PrusaSlicer)",
 +	"inherits": "fdm_process_common",
 +	"from": "system",
++	"setting_id": "PebChDkQmSbeP6Pp",
 +	"instantiation": "true",
 +	"compatible_printers": [
 +		"Prusa MK4 0.4 nozzle"
@@ -15441,12 +15442,11 @@ index 0000000000000000000000000000000000000000..209fbe3549265a74603c2d0fa664dc7b
 +	"overhang_2_4_speed": "30",
 +	"overhang_3_4_speed": "25",
 +	"overhang_4_4_speed": "15",
-+	"resolution": "0.008",
-+	"setting_id": "PebChDkQmSbeP6Pp"
++	"resolution": "0.008"
 +}
 diff --git a/resources/profiles/Prusa/process/0.15mm Structural @MINIIS (PrusaSlicer).json b/resources/profiles/Prusa/process/0.15mm Structural @MINIIS (PrusaSlicer).json
 new file mode 100644
-index 0000000000000000000000000000000000000000..3d01f061256d9b07a300e160335775c0632c4ff9
+index 0000000000000000000000000000000000000000..027ed61c56a4fa2816443d7d08a6329caeb11efe
 --- /dev/null
 +++ b/resources/profiles/Prusa/process/0.15mm Structural @MINIIS (PrusaSlicer).json	
 @@ -0,0 +1,51 @@
@@ -15455,6 +15455,7 @@ index 0000000000000000000000000000000000000000..3d01f061256d9b07a300e160335775c0
 +	"name": "0.15mm Structural @MINIIS (PrusaSlicer)",
 +	"inherits": "process_common_miniis",
 +	"from": "system",
++	"setting_id": "UOcW0fbPxkb5duZA",
 +	"instantiation": "true",
 +	"compatible_printers": [
 +		"Prusa MINIIS 0.4 nozzle"
@@ -15498,12 +15499,11 @@ index 0000000000000000000000000000000000000000..3d01f061256d9b07a300e160335775c0
 +	"support_type": "normal(manual)",
 +	"enable_overhang_speed": "1",
 +	"enable_prime_tower": "0",
-+	"resolution": "0.008",
-+	"setting_id": "UOcW0fbPxkb5duZA"
++	"resolution": "0.008"
 +}
 diff --git a/resources/profiles/Prusa/process/0.15mm Structural @MINIIS 0.25 (PrusaSlicer).json b/resources/profiles/Prusa/process/0.15mm Structural @MINIIS 0.25 (PrusaSlicer).json
 new file mode 100644
-index 0000000000000000000000000000000000000000..9e517b2755444fc19ad55d53c92168fa48dd7d64
+index 0000000000000000000000000000000000000000..491f902b39cea15219b21b5af107a5bc66b4d93a
 --- /dev/null
 +++ b/resources/profiles/Prusa/process/0.15mm Structural @MINIIS 0.25 (PrusaSlicer).json	
 @@ -0,0 +1,67 @@
@@ -15512,6 +15512,7 @@ index 0000000000000000000000000000000000000000..9e517b2755444fc19ad55d53c92168fa
 +	"name": "0.15mm Structural @MINIIS 0.25 (PrusaSlicer)",
 +	"inherits": "process_common_miniis",
 +	"from": "system",
++	"setting_id": "S7YZazAZv1DIbX7S",
 +	"instantiation": "true",
 +	"compatible_printers": [
 +		"Prusa MINIIS 0.25 nozzle"
@@ -15571,12 +15572,11 @@ index 0000000000000000000000000000000000000000..9e517b2755444fc19ad55d53c92168fa
 +	"enable_prime_tower": "0",
 +	"overhang_2_4_speed": "30",
 +	"overhang_3_4_speed": "25",
-+	"resolution": "0.008",
-+	"setting_id": "S7YZazAZv1DIbX7S"
++	"resolution": "0.008"
 +}
 diff --git a/resources/profiles/Prusa/process/0.15mm Structural @MINIIS 0.6 (PrusaSlicer).json b/resources/profiles/Prusa/process/0.15mm Structural @MINIIS 0.6 (PrusaSlicer).json
 new file mode 100644
-index 0000000000000000000000000000000000000000..c94f53d765456269729fd11b2243b875219dd190
+index 0000000000000000000000000000000000000000..bb1a90c1ae7ae8616755f97b33eda207493d8665
 --- /dev/null
 +++ b/resources/profiles/Prusa/process/0.15mm Structural @MINIIS 0.6 (PrusaSlicer).json	
 @@ -0,0 +1,65 @@
@@ -15585,6 +15585,7 @@ index 0000000000000000000000000000000000000000..c94f53d765456269729fd11b2243b875
 +	"name": "0.15mm Structural @MINIIS 0.6 (PrusaSlicer)",
 +	"inherits": "process_common_miniis",
 +	"from": "system",
++	"setting_id": "TTEPFBzATwXxe9jd",
 +	"instantiation": "true",
 +	"compatible_printers": [
 +		"Prusa MINIIS 0.6 nozzle"
@@ -15642,12 +15643,11 @@ index 0000000000000000000000000000000000000000..c94f53d765456269729fd11b2243b875
 +	"support_type": "normal(manual)",
 +	"enable_overhang_speed": "1",
 +	"enable_prime_tower": "0",
-+	"resolution": "0.0125",
-+	"setting_id": "TTEPFBzATwXxe9jd"
++	"resolution": "0.0125"
 +}
 diff --git a/resources/profiles/Prusa/process/0.15mm Structural @MK4 0.25 (PrusaSlicer).json b/resources/profiles/Prusa/process/0.15mm Structural @MK4 0.25 (PrusaSlicer).json
 new file mode 100644
-index 0000000000000000000000000000000000000000..81074c5c95a4c756e76aab5ac294e4ae99047c5b
+index 0000000000000000000000000000000000000000..f2bd9a4e540533fe16d3571a14530bc747a739cf
 --- /dev/null
 +++ b/resources/profiles/Prusa/process/0.15mm Structural @MK4 0.25 (PrusaSlicer).json	
 @@ -0,0 +1,85 @@
@@ -15656,6 +15656,7 @@ index 0000000000000000000000000000000000000000..81074c5c95a4c756e76aab5ac294e4ae
 +	"name": "0.15mm Structural @MK4 0.25 (PrusaSlicer)",
 +	"inherits": "fdm_process_common",
 +	"from": "system",
++	"setting_id": "nBHyYghWCW7HkTz3",
 +	"instantiation": "true",
 +	"compatible_printers": [
 +		"Prusa MK4 0.25 nozzle"
@@ -15733,12 +15734,11 @@ index 0000000000000000000000000000000000000000..81074c5c95a4c756e76aab5ac294e4ae
 +	"overhang_2_4_speed": "30",
 +	"overhang_3_4_speed": "25",
 +	"overhang_4_4_speed": "15",
-+	"resolution": "0.008",
-+	"setting_id": "nBHyYghWCW7HkTz3"
++	"resolution": "0.008"
 +}
 diff --git a/resources/profiles/Prusa/process/0.15mm Structural @MK4 0.4 (PrusaSlicer).json b/resources/profiles/Prusa/process/0.15mm Structural @MK4 0.4 (PrusaSlicer).json
 new file mode 100644
-index 0000000000000000000000000000000000000000..73723495a4a0ef6f1171ffcacb6702abeba1ca03
+index 0000000000000000000000000000000000000000..da4c048131cfa0785678215b27532284a4901e8a
 --- /dev/null
 +++ b/resources/profiles/Prusa/process/0.15mm Structural @MK4 0.4 (PrusaSlicer).json	
 @@ -0,0 +1,85 @@
@@ -15747,6 +15747,7 @@ index 0000000000000000000000000000000000000000..73723495a4a0ef6f1171ffcacb6702ab
 +	"name": "0.15mm Structural @MK4 0.4 (PrusaSlicer)",
 +	"inherits": "fdm_process_common",
 +	"from": "system",
++	"setting_id": "rYFDZMxkD60Vn9mi",
 +	"instantiation": "true",
 +	"compatible_printers": [
 +		"Prusa MK4 0.4 nozzle"
@@ -15824,12 +15825,11 @@ index 0000000000000000000000000000000000000000..73723495a4a0ef6f1171ffcacb6702ab
 +	"overhang_2_4_speed": "30",
 +	"overhang_3_4_speed": "25",
 +	"overhang_4_4_speed": "15",
-+	"resolution": "0.008",
-+	"setting_id": "rYFDZMxkD60Vn9mi"
++	"resolution": "0.008"
 +}
 diff --git a/resources/profiles/Prusa/process/0.15mm Structural @MK4 0.6 (PrusaSlicer).json b/resources/profiles/Prusa/process/0.15mm Structural @MK4 0.6 (PrusaSlicer).json
 new file mode 100644
-index 0000000000000000000000000000000000000000..fd28fd9c3abcf4c474ae657488c87df90787afe1
+index 0000000000000000000000000000000000000000..c32c42f33a4e0f630c4604da0f62b4b026b2eaf3
 --- /dev/null
 +++ b/resources/profiles/Prusa/process/0.15mm Structural @MK4 0.6 (PrusaSlicer).json	
 @@ -0,0 +1,87 @@
@@ -15838,6 +15838,7 @@ index 0000000000000000000000000000000000000000..fd28fd9c3abcf4c474ae657488c87df9
 +	"name": "0.15mm Structural @MK4 0.6 (PrusaSlicer)",
 +	"inherits": "fdm_process_common",
 +	"from": "system",
++	"setting_id": "B1nKUTFFjTdpteRB",
 +	"instantiation": "true",
 +	"compatible_printers": [
 +		"Prusa MK4 0.6 nozzle"
@@ -15917,12 +15918,11 @@ index 0000000000000000000000000000000000000000..fd28fd9c3abcf4c474ae657488c87df9
 +	"overhang_2_4_speed": "25",
 +	"overhang_3_4_speed": "20",
 +	"overhang_4_4_speed": "15",
-+	"resolution": "0.0125",
-+	"setting_id": "B1nKUTFFjTdpteRB"
++	"resolution": "0.0125"
 +}
 diff --git a/resources/profiles/Prusa/process/0.20mm Detail @MINI 0.6 (PrusaSlicer).json b/resources/profiles/Prusa/process/0.20mm Detail @MINI 0.6 (PrusaSlicer).json
 new file mode 100644
-index 0000000000000000000000000000000000000000..188399c5facb5e853b05dd659a078a1cdfcf334b
+index 0000000000000000000000000000000000000000..b03873e17c3f1a97ffc6409ec21f6cbfc5aa0bb9
 --- /dev/null
 +++ b/resources/profiles/Prusa/process/0.20mm Detail @MINI 0.6 (PrusaSlicer).json	
 @@ -0,0 +1,75 @@
@@ -15931,6 +15931,7 @@ index 0000000000000000000000000000000000000000..188399c5facb5e853b05dd659a078a1c
 +	"name": "0.20mm Detail @MINI 0.6 (PrusaSlicer)",
 +	"inherits": "fdm_process_common",
 +	"from": "system",
++	"setting_id": "NNwEzdXRoiLUVNpE",
 +	"instantiation": "true",
 +	"compatible_printers": [
 +		"Prusa MINI 0.6 nozzle"
@@ -15998,12 +15999,11 @@ index 0000000000000000000000000000000000000000..188399c5facb5e853b05dd659a078a1c
 +	"support_bottom_z_distance": "0.22",
 +	"enable_overhang_speed": "1",
 +	"enable_prime_tower": "0",
-+	"brim_type": "no_brim",
-+	"setting_id": "NNwEzdXRoiLUVNpE"
++	"brim_type": "no_brim"
 +}
 diff --git a/resources/profiles/Prusa/process/0.20mm Quality @MINI (PrusaSlicer).json b/resources/profiles/Prusa/process/0.20mm Quality @MINI (PrusaSlicer).json
 new file mode 100644
-index 0000000000000000000000000000000000000000..9b3dfb6205e4d04e06a38844df477c5448c5b8e5
+index 0000000000000000000000000000000000000000..88cc62687b6ff85a3d9e55a9cb01dfd9f7d7dc83
 --- /dev/null
 +++ b/resources/profiles/Prusa/process/0.20mm Quality @MINI (PrusaSlicer).json	
 @@ -0,0 +1,74 @@
@@ -16012,6 +16012,7 @@ index 0000000000000000000000000000000000000000..9b3dfb6205e4d04e06a38844df477c54
 +	"name": "0.20mm Quality @MINI (PrusaSlicer)",
 +	"inherits": "fdm_process_common",
 +	"from": "system",
++	"setting_id": "wVt7onSlHGokIcX1",
 +	"instantiation": "true",
 +	"compatible_printers": [
 +		"Prusa MINI 0.4 nozzle"
@@ -16078,12 +16079,11 @@ index 0000000000000000000000000000000000000000..9b3dfb6205e4d04e06a38844df477c54
 +	"enable_overhang_speed": "1",
 +	"enable_prime_tower": "0",
 +	"enable_arc_fitting": "1",
-+	"brim_type": "no_brim",
-+	"setting_id": "wVt7onSlHGokIcX1"
++	"brim_type": "no_brim"
 +}
 diff --git a/resources/profiles/Prusa/process/0.20mm Quality @MK3S (PrusaSlicer).json b/resources/profiles/Prusa/process/0.20mm Quality @MK3S (PrusaSlicer).json
 new file mode 100644
-index 0000000000000000000000000000000000000000..1a6cce1933b2c9f98b95526d28e5bcc647d217bc
+index 0000000000000000000000000000000000000000..64911a74f5cc5717ef18abb3e69ccdf5b9c98e0b
 --- /dev/null
 +++ b/resources/profiles/Prusa/process/0.20mm Quality @MK3S (PrusaSlicer).json	
 @@ -0,0 +1,70 @@
@@ -16092,6 +16092,7 @@ index 0000000000000000000000000000000000000000..1a6cce1933b2c9f98b95526d28e5bcc6
 +	"name": "0.20mm Quality @MK3S (PrusaSlicer)",
 +	"inherits": "fdm_process_common",
 +	"from": "system",
++	"setting_id": "9ykMHSEGYOmSU9mf",
 +	"instantiation": "true",
 +	"compatible_printers": [
 +		"Prusa MK3S 0.4 nozzle"
@@ -16154,12 +16155,11 @@ index 0000000000000000000000000000000000000000..1a6cce1933b2c9f98b95526d28e5bcc6
 +	"support_object_xy_distance": "0.27",
 +	"enable_overhang_speed": "1",
 +	"enable_prime_tower": "0",
-+	"brim_type": "no_brim",
-+	"setting_id": "9ykMHSEGYOmSU9mf"
++	"brim_type": "no_brim"
 +}
 diff --git a/resources/profiles/Prusa/process/0.20mm Speed @MINI (PrusaSlicer).json b/resources/profiles/Prusa/process/0.20mm Speed @MINI (PrusaSlicer).json
 new file mode 100644
-index 0000000000000000000000000000000000000000..8639587c6875504397583ceec5e134bbe1850609
+index 0000000000000000000000000000000000000000..fac5ba62ec5a689de285a3418410f13da1a2a93c
 --- /dev/null
 +++ b/resources/profiles/Prusa/process/0.20mm Speed @MINI (PrusaSlicer).json	
 @@ -0,0 +1,73 @@
@@ -16168,6 +16168,7 @@ index 0000000000000000000000000000000000000000..8639587c6875504397583ceec5e134bb
 +	"name": "0.20mm Speed @MINI (PrusaSlicer)",
 +	"inherits": "fdm_process_common",
 +	"from": "system",
++	"setting_id": "XjzKfO8Zgo9MCrjz",
 +	"instantiation": "true",
 +	"compatible_printers": [
 +		"Prusa MINI 0.4 nozzle"
@@ -16233,12 +16234,11 @@ index 0000000000000000000000000000000000000000..8639587c6875504397583ceec5e134bb
 +	"enable_overhang_speed": "1",
 +	"enable_prime_tower": "0",
 +	"enable_arc_fitting": "1",
-+	"brim_type": "no_brim",
-+	"setting_id": "XjzKfO8Zgo9MCrjz"
++	"brim_type": "no_brim"
 +}
 diff --git a/resources/profiles/Prusa/process/0.20mm Speed @MINIIS (PrusaSlicer).json b/resources/profiles/Prusa/process/0.20mm Speed @MINIIS (PrusaSlicer).json
 new file mode 100644
-index 0000000000000000000000000000000000000000..d7c555d9bc09bc5f55f55d87309834954117f6ac
+index 0000000000000000000000000000000000000000..472baecc35b124cfc5f5d1da0580165cf121a351
 --- /dev/null
 +++ b/resources/profiles/Prusa/process/0.20mm Speed @MINIIS (PrusaSlicer).json	
 @@ -0,0 +1,54 @@
@@ -16247,6 +16247,7 @@ index 0000000000000000000000000000000000000000..d7c555d9bc09bc5f55f55d8730983495
 +	"name": "0.20mm Speed @MINIIS (PrusaSlicer)",
 +	"inherits": "process_common_miniis",
 +	"from": "system",
++	"setting_id": "VuCHOtnrtfEiE25z",
 +	"instantiation": "true",
 +	"compatible_printers": [
 +		"Prusa MINIIS 0.4 nozzle"
@@ -16293,12 +16294,11 @@ index 0000000000000000000000000000000000000000..d7c555d9bc09bc5f55f55d8730983495
 +	"enable_overhang_speed": "1",
 +	"enable_prime_tower": "0",
 +	"overhang_1_4_speed": "60",
-+	"resolution": "0.008",
-+	"setting_id": "VuCHOtnrtfEiE25z"
++	"resolution": "0.008"
 +}
 diff --git a/resources/profiles/Prusa/process/0.20mm Speed @MINIIS 0.6 (PrusaSlicer).json b/resources/profiles/Prusa/process/0.20mm Speed @MINIIS 0.6 (PrusaSlicer).json
 new file mode 100644
-index 0000000000000000000000000000000000000000..8abbc351d5bf6ae1d704e2bccade38cfdc70cac9
+index 0000000000000000000000000000000000000000..b0bb5783abec51fa20f7757a1fd9b8e850fb0672
 --- /dev/null
 +++ b/resources/profiles/Prusa/process/0.20mm Speed @MINIIS 0.6 (PrusaSlicer).json	
 @@ -0,0 +1,67 @@
@@ -16307,6 +16307,7 @@ index 0000000000000000000000000000000000000000..8abbc351d5bf6ae1d704e2bccade38cf
 +	"name": "0.20mm Speed @MINIIS 0.6 (PrusaSlicer)",
 +	"inherits": "process_common_miniis",
 +	"from": "system",
++	"setting_id": "yEvTFpc0pQwUl3Xd",
 +	"instantiation": "true",
 +	"compatible_printers": [
 +		"Prusa MINIIS 0.6 nozzle"
@@ -16366,12 +16367,11 @@ index 0000000000000000000000000000000000000000..8abbc351d5bf6ae1d704e2bccade38cf
 +	"enable_overhang_speed": "1",
 +	"enable_prime_tower": "0",
 +	"overhang_1_4_speed": "45",
-+	"resolution": "0.0125",
-+	"setting_id": "yEvTFpc0pQwUl3Xd"
++	"resolution": "0.0125"
 +}
 diff --git a/resources/profiles/Prusa/process/0.20mm Speed @MK4 0.4 (PrusaSlicer).json b/resources/profiles/Prusa/process/0.20mm Speed @MK4 0.4 (PrusaSlicer).json
 new file mode 100644
-index 0000000000000000000000000000000000000000..3c8ab9bc5c15fec34e8cdace5ade0ffaf152794b
+index 0000000000000000000000000000000000000000..6a11adc31219680c84ca3c7b752949ce511c67e1
 --- /dev/null
 +++ b/resources/profiles/Prusa/process/0.20mm Speed @MK4 0.4 (PrusaSlicer).json	
 @@ -0,0 +1,83 @@
@@ -16380,6 +16380,7 @@ index 0000000000000000000000000000000000000000..3c8ab9bc5c15fec34e8cdace5ade0ffa
 +	"name": "0.20mm Speed @MK4 0.4 (PrusaSlicer)",
 +	"inherits": "fdm_process_common",
 +	"from": "system",
++	"setting_id": "MwHjvgMX6ODnthKg",
 +	"instantiation": "true",
 +	"compatible_printers": [
 +		"Prusa MK4 0.4 nozzle"
@@ -16455,12 +16456,11 @@ index 0000000000000000000000000000000000000000..3c8ab9bc5c15fec34e8cdace5ade0ffa
 +	"overhang_2_4_speed": "30",
 +	"overhang_3_4_speed": "25",
 +	"overhang_4_4_speed": "15",
-+	"resolution": "0.008",
-+	"setting_id": "MwHjvgMX6ODnthKg"
++	"resolution": "0.008"
 +}
 diff --git a/resources/profiles/Prusa/process/0.20mm Speed @MK4 0.6 (PrusaSlicer).json b/resources/profiles/Prusa/process/0.20mm Speed @MK4 0.6 (PrusaSlicer).json
 new file mode 100644
-index 0000000000000000000000000000000000000000..a19531c3b66c23b244d40e8a6868e53302f11405
+index 0000000000000000000000000000000000000000..64ae126bf45e9716aaccd40c8988edc10e7ce3bf
 --- /dev/null
 +++ b/resources/profiles/Prusa/process/0.20mm Speed @MK4 0.6 (PrusaSlicer).json	
 @@ -0,0 +1,88 @@
@@ -16469,6 +16469,7 @@ index 0000000000000000000000000000000000000000..a19531c3b66c23b244d40e8a6868e533
 +	"name": "0.20mm Speed @MK4 0.6 (PrusaSlicer)",
 +	"inherits": "fdm_process_common",
 +	"from": "system",
++	"setting_id": "jBFO2iwSAfhV8ca0",
 +	"instantiation": "true",
 +	"compatible_printers": [
 +		"Prusa MK4 0.6 nozzle"
@@ -16549,12 +16550,11 @@ index 0000000000000000000000000000000000000000..a19531c3b66c23b244d40e8a6868e533
 +	"overhang_2_4_speed": "25",
 +	"overhang_3_4_speed": "20",
 +	"overhang_4_4_speed": "15",
-+	"resolution": "0.0125",
-+	"setting_id": "jBFO2iwSAfhV8ca0"
++	"resolution": "0.0125"
 +}
 diff --git a/resources/profiles/Prusa/process/0.20mm Structural @MINIIS (PrusaSlicer).json b/resources/profiles/Prusa/process/0.20mm Structural @MINIIS (PrusaSlicer).json
 new file mode 100644
-index 0000000000000000000000000000000000000000..1ea016bafccc78c7c281775736c773590019491a
+index 0000000000000000000000000000000000000000..81436d5d4642883dc9505a7b16b9cfe26fdd506b
 --- /dev/null
 +++ b/resources/profiles/Prusa/process/0.20mm Structural @MINIIS (PrusaSlicer).json	
 @@ -0,0 +1,46 @@
@@ -16563,6 +16563,7 @@ index 0000000000000000000000000000000000000000..1ea016bafccc78c7c281775736c77359
 +	"name": "0.20mm Structural @MINIIS (PrusaSlicer)",
 +	"inherits": "process_common_miniis",
 +	"from": "system",
++	"setting_id": "4TtScz1BxfoRUZk8",
 +	"instantiation": "true",
 +	"compatible_printers": [
 +		"Prusa MINIIS 0.4 nozzle"
@@ -16601,12 +16602,11 @@ index 0000000000000000000000000000000000000000..1ea016bafccc78c7c281775736c77359
 +	"support_type": "normal(manual)",
 +	"enable_overhang_speed": "1",
 +	"enable_prime_tower": "0",
-+	"resolution": "0.008",
-+	"setting_id": "4TtScz1BxfoRUZk8"
++	"resolution": "0.008"
 +}
 diff --git a/resources/profiles/Prusa/process/0.20mm Structural @MK4 0.4 (PrusaSlicer).json b/resources/profiles/Prusa/process/0.20mm Structural @MK4 0.4 (PrusaSlicer).json
 new file mode 100644
-index 0000000000000000000000000000000000000000..d6110c18a630e70206aeecc8a238463e66f107a4
+index 0000000000000000000000000000000000000000..33fe8bbc2b26eb9ae55761afa8c18d18225c0ea7
 --- /dev/null
 +++ b/resources/profiles/Prusa/process/0.20mm Structural @MK4 0.4 (PrusaSlicer).json	
 @@ -0,0 +1,82 @@
@@ -16615,6 +16615,7 @@ index 0000000000000000000000000000000000000000..d6110c18a630e70206aeecc8a238463e
 +	"name": "0.20mm Structural @MK4 0.4 (PrusaSlicer)",
 +	"inherits": "fdm_process_common",
 +	"from": "system",
++	"setting_id": "t6B55BWM2KdRXp5P",
 +	"instantiation": "true",
 +	"compatible_printers": [
 +		"Prusa MK4 0.4 nozzle"
@@ -16689,12 +16690,11 @@ index 0000000000000000000000000000000000000000..d6110c18a630e70206aeecc8a238463e
 +	"overhang_2_4_speed": "30",
 +	"overhang_3_4_speed": "25",
 +	"overhang_4_4_speed": "15",
-+	"resolution": "0.008",
-+	"setting_id": "t6B55BWM2KdRXp5P"
++	"resolution": "0.008"
 +}
 diff --git a/resources/profiles/Prusa/process/0.20mm Structural @MK4 0.6 (PrusaSlicer).json b/resources/profiles/Prusa/process/0.20mm Structural @MK4 0.6 (PrusaSlicer).json
 new file mode 100644
-index 0000000000000000000000000000000000000000..d9648297fbd9a01a4009cd448754c3648395667a
+index 0000000000000000000000000000000000000000..281dc0c4d3e1d94aba92e2d7d3c8e976465778c8
 --- /dev/null
 +++ b/resources/profiles/Prusa/process/0.20mm Structural @MK4 0.6 (PrusaSlicer).json	
 @@ -0,0 +1,86 @@
@@ -16703,6 +16703,7 @@ index 0000000000000000000000000000000000000000..d9648297fbd9a01a4009cd448754c364
 +	"name": "0.20mm Structural @MK4 0.6 (PrusaSlicer)",
 +	"inherits": "fdm_process_common",
 +	"from": "system",
++	"setting_id": "NVorO7aErrOqVBDt",
 +	"instantiation": "true",
 +	"compatible_printers": [
 +		"Prusa MK4 0.6 nozzle"
@@ -16781,12 +16782,11 @@ index 0000000000000000000000000000000000000000..d9648297fbd9a01a4009cd448754c364
 +	"overhang_2_4_speed": "25",
 +	"overhang_3_4_speed": "20",
 +	"overhang_4_4_speed": "15",
-+	"resolution": "0.0125",
-+	"setting_id": "NVorO7aErrOqVBDt"
++	"resolution": "0.0125"
 +}
 diff --git a/resources/profiles/Prusa/process/0.25mm Draft @MINI (PrusaSlicer).json b/resources/profiles/Prusa/process/0.25mm Draft @MINI (PrusaSlicer).json
 new file mode 100644
-index 0000000000000000000000000000000000000000..ff5d22e44c9aa9e5829b08032cac4d9adc486fcd
+index 0000000000000000000000000000000000000000..7ed3b836e200d391891ca590ee1b266bbc944451
 --- /dev/null
 +++ b/resources/profiles/Prusa/process/0.25mm Draft @MINI (PrusaSlicer).json	
 @@ -0,0 +1,72 @@
@@ -16795,6 +16795,7 @@ index 0000000000000000000000000000000000000000..ff5d22e44c9aa9e5829b08032cac4d9a
 +	"name": "0.25mm Draft @MINI (PrusaSlicer)",
 +	"inherits": "fdm_process_common",
 +	"from": "system",
++	"setting_id": "uu6LH0vIwE67cSLP",
 +	"instantiation": "true",
 +	"compatible_printers": [
 +		"Prusa MINI 0.4 nozzle"
@@ -16859,12 +16860,11 @@ index 0000000000000000000000000000000000000000..ff5d22e44c9aa9e5829b08032cac4d9a
 +	"enable_overhang_speed": "1",
 +	"enable_prime_tower": "0",
 +	"enable_arc_fitting": "1",
-+	"brim_type": "no_brim",
-+	"setting_id": "uu6LH0vIwE67cSLP"
++	"brim_type": "no_brim"
 +}
 diff --git a/resources/profiles/Prusa/process/0.25mm Speed @MINIIS 0.6 (PrusaSlicer).json b/resources/profiles/Prusa/process/0.25mm Speed @MINIIS 0.6 (PrusaSlicer).json
 new file mode 100644
-index 0000000000000000000000000000000000000000..efbbe0442234251570985d4ff8a2fdaddb386b30
+index 0000000000000000000000000000000000000000..c0f2054c09be1fbb7f70ae96f68eb7b20d885739
 --- /dev/null
 +++ b/resources/profiles/Prusa/process/0.25mm Speed @MINIIS 0.6 (PrusaSlicer).json	
 @@ -0,0 +1,67 @@
@@ -16873,6 +16873,7 @@ index 0000000000000000000000000000000000000000..efbbe0442234251570985d4ff8a2fdad
 +	"name": "0.25mm Speed @MINIIS 0.6 (PrusaSlicer)",
 +	"inherits": "process_common_miniis",
 +	"from": "system",
++	"setting_id": "98hRABkdPx1TDN33",
 +	"instantiation": "true",
 +	"compatible_printers": [
 +		"Prusa MINIIS 0.6 nozzle"
@@ -16932,12 +16933,11 @@ index 0000000000000000000000000000000000000000..efbbe0442234251570985d4ff8a2fdad
 +	"enable_overhang_speed": "1",
 +	"enable_prime_tower": "0",
 +	"overhang_1_4_speed": "45",
-+	"resolution": "0.0125",
-+	"setting_id": "98hRABkdPx1TDN33"
++	"resolution": "0.0125"
 +}
 diff --git a/resources/profiles/Prusa/process/0.25mm Speed @MK4 0.6 (PrusaSlicer).json b/resources/profiles/Prusa/process/0.25mm Speed @MK4 0.6 (PrusaSlicer).json
 new file mode 100644
-index 0000000000000000000000000000000000000000..8588d91a6cb8872281663186c6160e34b2966d80
+index 0000000000000000000000000000000000000000..78afb0bb5da932e57fcc5c325c10d2e84f6780b4
 --- /dev/null
 +++ b/resources/profiles/Prusa/process/0.25mm Speed @MK4 0.6 (PrusaSlicer).json	
 @@ -0,0 +1,86 @@
@@ -16946,6 +16946,7 @@ index 0000000000000000000000000000000000000000..8588d91a6cb8872281663186c6160e34
 +	"name": "0.25mm Speed @MK4 0.6 (PrusaSlicer)",
 +	"inherits": "fdm_process_common",
 +	"from": "system",
++	"setting_id": "kpDAjB79iwXQ5xoW",
 +	"instantiation": "true",
 +	"compatible_printers": [
 +		"Prusa MK4 0.6 nozzle"
@@ -17024,12 +17025,11 @@ index 0000000000000000000000000000000000000000..8588d91a6cb8872281663186c6160e34
 +	"overhang_2_4_speed": "25",
 +	"overhang_3_4_speed": "20",
 +	"overhang_4_4_speed": "15",
-+	"resolution": "0.0125",
-+	"setting_id": "kpDAjB79iwXQ5xoW"
++	"resolution": "0.0125"
 +}
 diff --git a/resources/profiles/Prusa/process/0.25mm Structural @MINIIS 0.6 (PrusaSlicer).json b/resources/profiles/Prusa/process/0.25mm Structural @MINIIS 0.6 (PrusaSlicer).json
 new file mode 100644
-index 0000000000000000000000000000000000000000..dede957c693005ddff5142db722aba34304c7c8a
+index 0000000000000000000000000000000000000000..8349f741bd50aa2413e050dc3147a3f27000dce7
 --- /dev/null
 +++ b/resources/profiles/Prusa/process/0.25mm Structural @MINIIS 0.6 (PrusaSlicer).json	
 @@ -0,0 +1,63 @@
@@ -17038,6 +17038,7 @@ index 0000000000000000000000000000000000000000..dede957c693005ddff5142db722aba34
 +	"name": "0.25mm Structural @MINIIS 0.6 (PrusaSlicer)",
 +	"inherits": "process_common_miniis",
 +	"from": "system",
++	"setting_id": "5MN8LSOZb1QHt7xG",
 +	"instantiation": "true",
 +	"compatible_printers": [
 +		"Prusa MINIIS 0.6 nozzle"
@@ -17093,12 +17094,11 @@ index 0000000000000000000000000000000000000000..dede957c693005ddff5142db722aba34
 +	"support_type": "normal(manual)",
 +	"enable_overhang_speed": "1",
 +	"enable_prime_tower": "0",
-+	"resolution": "0.0125",
-+	"setting_id": "5MN8LSOZb1QHt7xG"
++	"resolution": "0.0125"
 +}
 diff --git a/resources/profiles/Prusa/process/0.25mm Structural @MK4 0.6 (PrusaSlicer).json b/resources/profiles/Prusa/process/0.25mm Structural @MK4 0.6 (PrusaSlicer).json
 new file mode 100644
-index 0000000000000000000000000000000000000000..7258431c49e2fa8fbe1e5fdd73f302eeae734f28
+index 0000000000000000000000000000000000000000..b2e475c7a5091e9e066da3841734c7367133ad04
 --- /dev/null
 +++ b/resources/profiles/Prusa/process/0.25mm Structural @MK4 0.6 (PrusaSlicer).json	
 @@ -0,0 +1,84 @@
@@ -17107,6 +17107,7 @@ index 0000000000000000000000000000000000000000..7258431c49e2fa8fbe1e5fdd73f302ee
 +	"name": "0.25mm Structural @MK4 0.6 (PrusaSlicer)",
 +	"inherits": "fdm_process_common",
 +	"from": "system",
++	"setting_id": "a6nA4I3G5W0qdhzB",
 +	"instantiation": "true",
 +	"compatible_printers": [
 +		"Prusa MK4 0.6 nozzle"
@@ -17183,12 +17184,11 @@ index 0000000000000000000000000000000000000000..7258431c49e2fa8fbe1e5fdd73f302ee
 +	"overhang_2_4_speed": "25",
 +	"overhang_3_4_speed": "20",
 +	"overhang_4_4_speed": "15",
-+	"resolution": "0.0125",
-+	"setting_id": "a6nA4I3G5W0qdhzB"
++	"resolution": "0.0125"
 +}
 diff --git a/resources/profiles/Prusa/process/0.30mm Detail @MINI 0.8 (PrusaSlicer).json b/resources/profiles/Prusa/process/0.30mm Detail @MINI 0.8 (PrusaSlicer).json
 new file mode 100644
-index 0000000000000000000000000000000000000000..c6437416c84684b715ffdcd7d9c1c277a9567595
+index 0000000000000000000000000000000000000000..fa5d1c827ff3a349f507abdb0ee25f8668b425fa
 --- /dev/null
 +++ b/resources/profiles/Prusa/process/0.30mm Detail @MINI 0.8 (PrusaSlicer).json	
 @@ -0,0 +1,76 @@
@@ -17197,6 +17197,7 @@ index 0000000000000000000000000000000000000000..c6437416c84684b715ffdcd7d9c1c277
 +	"name": "0.30mm Detail @MINI 0.8 (PrusaSlicer)",
 +	"inherits": "fdm_process_common",
 +	"from": "system",
++	"setting_id": "IuY6eXrNvVnzWRTt",
 +	"instantiation": "true",
 +	"compatible_printers": [
 +		"Prusa MINI 0.8 nozzle"
@@ -17265,12 +17266,11 @@ index 0000000000000000000000000000000000000000..c6437416c84684b715ffdcd7d9c1c277
 +	"support_bottom_z_distance": "0.25",
 +	"enable_overhang_speed": "1",
 +	"enable_prime_tower": "0",
-+	"brim_type": "no_brim",
-+	"setting_id": "IuY6eXrNvVnzWRTt"
++	"brim_type": "no_brim"
 +}
 diff --git a/resources/profiles/Prusa/process/0.30mm Detail @MINIIS 0.8 (PrusaSlicer).json b/resources/profiles/Prusa/process/0.30mm Detail @MINIIS 0.8 (PrusaSlicer).json
 new file mode 100644
-index 0000000000000000000000000000000000000000..71424d6e202867389d6f6a19541f84a69a416086
+index 0000000000000000000000000000000000000000..9d7ee8091974a78c8d7eecc35469a88963dd600f
 --- /dev/null
 +++ b/resources/profiles/Prusa/process/0.30mm Detail @MINIIS 0.8 (PrusaSlicer).json	
 @@ -0,0 +1,63 @@
@@ -17279,6 +17279,7 @@ index 0000000000000000000000000000000000000000..71424d6e202867389d6f6a19541f84a6
 +	"name": "0.30mm Detail @MINIIS 0.8 (PrusaSlicer)",
 +	"inherits": "process_common_miniis",
 +	"from": "system",
++	"setting_id": "XOzC2OSlZfCZGZF3",
 +	"instantiation": "true",
 +	"compatible_printers": [
 +		"Prusa MINIIS 0.8 nozzle"
@@ -17334,12 +17335,11 @@ index 0000000000000000000000000000000000000000..71424d6e202867389d6f6a19541f84a6
 +	"support_type": "normal(manual)",
 +	"enable_overhang_speed": "1",
 +	"enable_prime_tower": "0",
-+	"resolution": "0.0125",
-+	"setting_id": "XOzC2OSlZfCZGZF3"
++	"resolution": "0.0125"
 +}
 diff --git a/resources/profiles/Prusa/process/0.30mm Detail @MK4 0.8 (PrusaSlicer).json b/resources/profiles/Prusa/process/0.30mm Detail @MK4 0.8 (PrusaSlicer).json
 new file mode 100644
-index 0000000000000000000000000000000000000000..69faa6a3b033c8bae2f9ecdb001f227cfe25607b
+index 0000000000000000000000000000000000000000..202f4209dde3e770f9aa8956b114d0de6f33760b
 --- /dev/null
 +++ b/resources/profiles/Prusa/process/0.30mm Detail @MK4 0.8 (PrusaSlicer).json	
 @@ -0,0 +1,84 @@
@@ -17348,6 +17348,7 @@ index 0000000000000000000000000000000000000000..69faa6a3b033c8bae2f9ecdb001f227c
 +	"name": "0.30mm Detail @MK4 0.8 (PrusaSlicer)",
 +	"inherits": "fdm_process_common",
 +	"from": "system",
++	"setting_id": "R6JtpSb6MXGr8tCn",
 +	"instantiation": "true",
 +	"compatible_printers": [
 +		"Prusa MK4 0.8 nozzle"
@@ -17424,12 +17425,11 @@ index 0000000000000000000000000000000000000000..69faa6a3b033c8bae2f9ecdb001f227c
 +	"overhang_2_4_speed": "25",
 +	"overhang_3_4_speed": "20",
 +	"overhang_4_4_speed": "15",
-+	"resolution": "0.0125",
-+	"setting_id": "R6JtpSb6MXGr8tCn"
++	"resolution": "0.0125"
 +}
 diff --git a/resources/profiles/Prusa/process/0.30mm Quality @MINI 0.6 (PrusaSlicer).json b/resources/profiles/Prusa/process/0.30mm Quality @MINI 0.6 (PrusaSlicer).json
 new file mode 100644
-index 0000000000000000000000000000000000000000..f1c9711d1b70c0d8c417380ad55bc0a3e601fa02
+index 0000000000000000000000000000000000000000..f1be0f130e680e5adc6b07ea65aab7000387d67d
 --- /dev/null
 +++ b/resources/profiles/Prusa/process/0.30mm Quality @MINI 0.6 (PrusaSlicer).json	
 @@ -0,0 +1,74 @@
@@ -17438,6 +17438,7 @@ index 0000000000000000000000000000000000000000..f1c9711d1b70c0d8c417380ad55bc0a3
 +	"name": "0.30mm Quality @MINI 0.6 (PrusaSlicer)",
 +	"inherits": "fdm_process_common",
 +	"from": "system",
++	"setting_id": "d0AXr7qak4DQKqPF",
 +	"instantiation": "true",
 +	"compatible_printers": [
 +		"Prusa MINI 0.6 nozzle"
@@ -17504,12 +17505,11 @@ index 0000000000000000000000000000000000000000..f1c9711d1b70c0d8c417380ad55bc0a3
 +	"support_bottom_z_distance": "0.25",
 +	"enable_overhang_speed": "1",
 +	"enable_prime_tower": "0",
-+	"brim_type": "no_brim",
-+	"setting_id": "d0AXr7qak4DQKqPF"
++	"brim_type": "no_brim"
 +}
 diff --git a/resources/profiles/Prusa/process/0.32mm Speed @MK4 0.6 (PrusaSlicer).json b/resources/profiles/Prusa/process/0.32mm Speed @MK4 0.6 (PrusaSlicer).json
 new file mode 100644
-index 0000000000000000000000000000000000000000..0874a8d68f1877662184794c8ecb7e3baf30d3ab
+index 0000000000000000000000000000000000000000..5be516a035bbc52661acf1bf0b466f48cb80d0be
 --- /dev/null
 +++ b/resources/profiles/Prusa/process/0.32mm Speed @MK4 0.6 (PrusaSlicer).json	
 @@ -0,0 +1,86 @@
@@ -17518,6 +17518,7 @@ index 0000000000000000000000000000000000000000..0874a8d68f1877662184794c8ecb7e3b
 +	"name": "0.32mm Speed @MK4 0.6 (PrusaSlicer)",
 +	"inherits": "fdm_process_common",
 +	"from": "system",
++	"setting_id": "pDDNgACqmi3S67Co",
 +	"instantiation": "true",
 +	"compatible_printers": [
 +		"Prusa MK4 0.6 nozzle"
@@ -17596,12 +17597,11 @@ index 0000000000000000000000000000000000000000..0874a8d68f1877662184794c8ecb7e3b
 +	"overhang_2_4_speed": "25",
 +	"overhang_3_4_speed": "20",
 +	"overhang_4_4_speed": "15",
-+	"resolution": "0.0125",
-+	"setting_id": "pDDNgACqmi3S67Co"
++	"resolution": "0.0125"
 +}
 diff --git a/resources/profiles/Prusa/process/0.32mm Structural @MK4 0.6 (PrusaSlicer).json b/resources/profiles/Prusa/process/0.32mm Structural @MK4 0.6 (PrusaSlicer).json
 new file mode 100644
-index 0000000000000000000000000000000000000000..2a80596b17fda39fe5534ca093ac94c014f4ba12
+index 0000000000000000000000000000000000000000..7f69a96855c6ac58d1294882f0b0526fdd2a7a96
 --- /dev/null
 +++ b/resources/profiles/Prusa/process/0.32mm Structural @MK4 0.6 (PrusaSlicer).json	
 @@ -0,0 +1,87 @@
@@ -17610,6 +17610,7 @@ index 0000000000000000000000000000000000000000..2a80596b17fda39fe5534ca093ac94c0
 +	"name": "0.32mm Structural @MK4 0.6 (PrusaSlicer)",
 +	"inherits": "fdm_process_common",
 +	"from": "system",
++	"setting_id": "u2ik3yxsh5ThKjI9",
 +	"instantiation": "true",
 +	"compatible_printers": [
 +		"Prusa MK4 0.6 nozzle"
@@ -17689,12 +17690,11 @@ index 0000000000000000000000000000000000000000..2a80596b17fda39fe5534ca093ac94c0
 +	"overhang_2_4_speed": "25",
 +	"overhang_3_4_speed": "20",
 +	"overhang_4_4_speed": "15",
-+	"resolution": "0.0125",
-+	"setting_id": "u2ik3yxsh5ThKjI9"
++	"resolution": "0.0125"
 +}
 diff --git a/resources/profiles/Prusa/process/0.35mm Speed @MINI 0.6 (PrusaSlicer).json b/resources/profiles/Prusa/process/0.35mm Speed @MINI 0.6 (PrusaSlicer).json
 new file mode 100644
-index 0000000000000000000000000000000000000000..0b2944855dd957898eeff42b16aec2bca3768a5d
+index 0000000000000000000000000000000000000000..4ccd44c739ef87cbc0786b8d760072a2393d0143
 --- /dev/null
 +++ b/resources/profiles/Prusa/process/0.35mm Speed @MINI 0.6 (PrusaSlicer).json	
 @@ -0,0 +1,73 @@
@@ -17703,6 +17703,7 @@ index 0000000000000000000000000000000000000000..0b2944855dd957898eeff42b16aec2bc
 +	"name": "0.35mm Speed @MINI 0.6 (PrusaSlicer)",
 +	"inherits": "fdm_process_common",
 +	"from": "system",
++	"setting_id": "Ska5Lw83mCXC8tfY",
 +	"instantiation": "true",
 +	"compatible_printers": [
 +		"Prusa MINI 0.6 nozzle"
@@ -17768,12 +17769,11 @@ index 0000000000000000000000000000000000000000..0b2944855dd957898eeff42b16aec2bc
 +	"support_bottom_z_distance": "0.25",
 +	"enable_overhang_speed": "1",
 +	"enable_prime_tower": "0",
-+	"brim_type": "no_brim",
-+	"setting_id": "Ska5Lw83mCXC8tfY"
++	"brim_type": "no_brim"
 +}
 diff --git a/resources/profiles/Prusa/process/0.35mm Structural @MINIIS 0.6 (PrusaSlicer).json b/resources/profiles/Prusa/process/0.35mm Structural @MINIIS 0.6 (PrusaSlicer).json
 new file mode 100644
-index 0000000000000000000000000000000000000000..c0c38a82983880f48f9925d2f6c8153b538338c8
+index 0000000000000000000000000000000000000000..dba2d386465f998869ea863ff3824fb234487cb0
 --- /dev/null
 +++ b/resources/profiles/Prusa/process/0.35mm Structural @MINIIS 0.6 (PrusaSlicer).json	
 @@ -0,0 +1,65 @@
@@ -17782,6 +17782,7 @@ index 0000000000000000000000000000000000000000..c0c38a82983880f48f9925d2f6c8153b
 +	"name": "0.35mm Structural @MINIIS 0.6 (PrusaSlicer)",
 +	"inherits": "process_common_miniis",
 +	"from": "system",
++	"setting_id": "5xp23Mk64kOdudEF",
 +	"instantiation": "true",
 +	"compatible_printers": [
 +		"Prusa MINIIS 0.6 nozzle"
@@ -17839,12 +17840,11 @@ index 0000000000000000000000000000000000000000..c0c38a82983880f48f9925d2f6c8153b
 +	"support_type": "normal(manual)",
 +	"enable_overhang_speed": "1",
 +	"enable_prime_tower": "0",
-+	"resolution": "0.0125",
-+	"setting_id": "5xp23Mk64kOdudEF"
++	"resolution": "0.0125"
 +}
 diff --git a/resources/profiles/Prusa/process/0.40mm Draft @MINI 0.6 (PrusaSlicer).json b/resources/profiles/Prusa/process/0.40mm Draft @MINI 0.6 (PrusaSlicer).json
 new file mode 100644
-index 0000000000000000000000000000000000000000..e54c01825b439d77678451e775975460a48bcce2
+index 0000000000000000000000000000000000000000..7a32592536e2fba5a7abb283c8c301c981bbda3c
 --- /dev/null
 +++ b/resources/profiles/Prusa/process/0.40mm Draft @MINI 0.6 (PrusaSlicer).json	
 @@ -0,0 +1,73 @@
@@ -17853,6 +17853,7 @@ index 0000000000000000000000000000000000000000..e54c01825b439d77678451e775975460
 +	"name": "0.40mm Draft @MINI 0.6 (PrusaSlicer)",
 +	"inherits": "fdm_process_common",
 +	"from": "system",
++	"setting_id": "7bzgaSaPzJRHcG3g",
 +	"instantiation": "true",
 +	"compatible_printers": [
 +		"Prusa MINI 0.6 nozzle"
@@ -17918,12 +17919,11 @@ index 0000000000000000000000000000000000000000..e54c01825b439d77678451e775975460
 +	"support_bottom_z_distance": "0.25",
 +	"enable_overhang_speed": "1",
 +	"enable_prime_tower": "0",
-+	"brim_type": "no_brim",
-+	"setting_id": "7bzgaSaPzJRHcG3g"
++	"brim_type": "no_brim"
 +}
 diff --git a/resources/profiles/Prusa/process/0.40mm Quality @MINI 0.8 (PrusaSlicer).json b/resources/profiles/Prusa/process/0.40mm Quality @MINI 0.8 (PrusaSlicer).json
 new file mode 100644
-index 0000000000000000000000000000000000000000..230cf7ca8311c184e4c817275fb57749ce2e3bbc
+index 0000000000000000000000000000000000000000..e7d495b91e296b95679089d7ef83dcd47452bfa5
 --- /dev/null
 +++ b/resources/profiles/Prusa/process/0.40mm Quality @MINI 0.8 (PrusaSlicer).json	
 @@ -0,0 +1,75 @@
@@ -17932,6 +17932,7 @@ index 0000000000000000000000000000000000000000..230cf7ca8311c184e4c817275fb57749
 +	"name": "0.40mm Quality @MINI 0.8 (PrusaSlicer)",
 +	"inherits": "fdm_process_common",
 +	"from": "system",
++	"setting_id": "tTkRXoougwtgdCOq",
 +	"instantiation": "true",
 +	"compatible_printers": [
 +		"Prusa MINI 0.8 nozzle"
@@ -17999,12 +18000,11 @@ index 0000000000000000000000000000000000000000..230cf7ca8311c184e4c817275fb57749
 +	"support_bottom_z_distance": "0.25",
 +	"enable_overhang_speed": "1",
 +	"enable_prime_tower": "0",
-+	"brim_type": "no_brim",
-+	"setting_id": "tTkRXoougwtgdCOq"
++	"brim_type": "no_brim"
 +}
 diff --git a/resources/profiles/Prusa/process/0.40mm Quality @MINIIS 0.8 (PrusaSlicer).json b/resources/profiles/Prusa/process/0.40mm Quality @MINIIS 0.8 (PrusaSlicer).json
 new file mode 100644
-index 0000000000000000000000000000000000000000..e092dded3b83381d76b147e718845db26dff07f7
+index 0000000000000000000000000000000000000000..d31fb967832193d2506db55f7d1adb9d86562d1b
 --- /dev/null
 +++ b/resources/profiles/Prusa/process/0.40mm Quality @MINIIS 0.8 (PrusaSlicer).json	
 @@ -0,0 +1,65 @@
@@ -18013,6 +18013,7 @@ index 0000000000000000000000000000000000000000..e092dded3b83381d76b147e718845db2
 +	"name": "0.40mm Quality @MINIIS 0.8 (PrusaSlicer)",
 +	"inherits": "process_common_miniis",
 +	"from": "system",
++	"setting_id": "KZ7kctAMfOou6bTl",
 +	"instantiation": "true",
 +	"compatible_printers": [
 +		"Prusa MINIIS 0.8 nozzle"
@@ -18070,12 +18071,11 @@ index 0000000000000000000000000000000000000000..e092dded3b83381d76b147e718845db2
 +	"support_type": "normal(manual)",
 +	"enable_overhang_speed": "1",
 +	"enable_prime_tower": "0",
-+	"resolution": "0.0125",
-+	"setting_id": "KZ7kctAMfOou6bTl"
++	"resolution": "0.0125"
 +}
 diff --git a/resources/profiles/Prusa/process/0.40mm Quality @MK4 0.8 (PrusaSlicer).json b/resources/profiles/Prusa/process/0.40mm Quality @MK4 0.8 (PrusaSlicer).json
 new file mode 100644
-index 0000000000000000000000000000000000000000..b4a69bdb1ddc2816fe4f2d68a277deef6c946509
+index 0000000000000000000000000000000000000000..624322850adff8f52ae0f320485822494f905f73
 --- /dev/null
 +++ b/resources/profiles/Prusa/process/0.40mm Quality @MK4 0.8 (PrusaSlicer).json	
 @@ -0,0 +1,84 @@
@@ -18084,6 +18084,7 @@ index 0000000000000000000000000000000000000000..b4a69bdb1ddc2816fe4f2d68a277deef
 +	"name": "0.40mm Quality @MK4 0.8 (PrusaSlicer)",
 +	"inherits": "fdm_process_common",
 +	"from": "system",
++	"setting_id": "lx4KyZvf0cnQ9t56",
 +	"instantiation": "true",
 +	"compatible_printers": [
 +		"Prusa MK4 0.8 nozzle"
@@ -18160,12 +18161,11 @@ index 0000000000000000000000000000000000000000..b4a69bdb1ddc2816fe4f2d68a277deef
 +	"overhang_2_4_speed": "25",
 +	"overhang_3_4_speed": "20",
 +	"overhang_4_4_speed": "15",
-+	"resolution": "0.0125",
-+	"setting_id": "lx4KyZvf0cnQ9t56"
++	"resolution": "0.0125"
 +}
 diff --git a/resources/profiles/Prusa/process/0.50mm Draft @MINIIS 0.8 (PrusaSlicer).json b/resources/profiles/Prusa/process/0.50mm Draft @MINIIS 0.8 (PrusaSlicer).json
 new file mode 100644
-index 0000000000000000000000000000000000000000..997daf823684dffd10c935a1aee2f0db753d8413
+index 0000000000000000000000000000000000000000..2eed7fa9dfa061ce80573c271f39f891a3049057
 --- /dev/null
 +++ b/resources/profiles/Prusa/process/0.50mm Draft @MINIIS 0.8 (PrusaSlicer).json	
 @@ -0,0 +1,65 @@
@@ -18174,6 +18174,7 @@ index 0000000000000000000000000000000000000000..997daf823684dffd10c935a1aee2f0db
 +	"name": "0.50mm Draft @MINIIS 0.8 (PrusaSlicer)",
 +	"inherits": "process_common_miniis",
 +	"from": "system",
++	"setting_id": "TtbDIRZMzjVEAaKl",
 +	"instantiation": "true",
 +	"compatible_printers": [
 +		"Prusa MINIIS 0.8 nozzle"
@@ -18231,12 +18232,11 @@ index 0000000000000000000000000000000000000000..997daf823684dffd10c935a1aee2f0db
 +	"support_type": "normal(manual)",
 +	"enable_overhang_speed": "1",
 +	"enable_prime_tower": "0",
-+	"resolution": "0.0125",
-+	"setting_id": "TtbDIRZMzjVEAaKl"
++	"resolution": "0.0125"
 +}
 diff --git a/resources/profiles/Prusa/process/0.55mm Draft @MINI 0.8 (PrusaSlicer).json b/resources/profiles/Prusa/process/0.55mm Draft @MINI 0.8 (PrusaSlicer).json
 new file mode 100644
-index 0000000000000000000000000000000000000000..7fa3c53b0dffc0abb0345d161c513fe7fc3ab1d9
+index 0000000000000000000000000000000000000000..9e5eb64e5f5ddc50ac5710fb5ddc61da85ace12d
 --- /dev/null
 +++ b/resources/profiles/Prusa/process/0.55mm Draft @MINI 0.8 (PrusaSlicer).json	
 @@ -0,0 +1,75 @@
@@ -18245,6 +18245,7 @@ index 0000000000000000000000000000000000000000..7fa3c53b0dffc0abb0345d161c513fe7
 +	"name": "0.55mm Draft @MINI 0.8 (PrusaSlicer)",
 +	"inherits": "fdm_process_common",
 +	"from": "system",
++	"setting_id": "TOoAdSEqPNIPc82E",
 +	"instantiation": "true",
 +	"compatible_printers": [
 +		"Prusa MINI 0.8 nozzle"
@@ -18312,12 +18313,11 @@ index 0000000000000000000000000000000000000000..7fa3c53b0dffc0abb0345d161c513fe7
 +	"support_bottom_z_distance": "0.25",
 +	"enable_overhang_speed": "1",
 +	"enable_prime_tower": "0",
-+	"brim_type": "no_brim",
-+	"setting_id": "TOoAdSEqPNIPc82E"
++	"brim_type": "no_brim"
 +}
 diff --git a/resources/profiles/Prusa/process/0.55mm Draft @MK4 0.8 (PrusaSlicer).json b/resources/profiles/Prusa/process/0.55mm Draft @MK4 0.8 (PrusaSlicer).json
 new file mode 100644
-index 0000000000000000000000000000000000000000..58798a28b43cc319831803c463f2252a678aebe9
+index 0000000000000000000000000000000000000000..983cf5a21ca7e73bbef785f0170dbf7270b0725a
 --- /dev/null
 +++ b/resources/profiles/Prusa/process/0.55mm Draft @MK4 0.8 (PrusaSlicer).json	
 @@ -0,0 +1,84 @@
@@ -18326,6 +18326,7 @@ index 0000000000000000000000000000000000000000..58798a28b43cc319831803c463f2252a
 +	"name": "0.55mm Draft @MK4 0.8 (PrusaSlicer)",
 +	"inherits": "fdm_process_common",
 +	"from": "system",
++	"setting_id": "TT2ioWzA8CdyNNPE",
 +	"instantiation": "true",
 +	"compatible_printers": [
 +		"Prusa MK4 0.8 nozzle"
@@ -18402,8 +18403,7 @@ index 0000000000000000000000000000000000000000..58798a28b43cc319831803c463f2252a
 +	"overhang_2_4_speed": "25",
 +	"overhang_3_4_speed": "20",
 +	"overhang_4_4_speed": "15",
-+	"resolution": "0.0125",
-+	"setting_id": "TT2ioWzA8CdyNNPE"
++	"resolution": "0.0125"
 +}
 diff --git a/resources/web/guide/0/index.html b/resources/web/guide/0/index.html
 index c379078db5fe0883910ab87e0c3e7c37e5a22594..6d6e4b58184461d45ecd633afb0920a11b9a9213 100644
