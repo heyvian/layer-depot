@@ -16454,10 +16454,10 @@ index 0000000000000000000000000000000000000000..a11b20999a361dd0b64386c87125eae8
 +} // namespace Slic3r
 diff --git a/src/slic3r/GUI/LayerDepotDesignPanel.cpp b/src/slic3r/GUI/LayerDepotDesignPanel.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..8d0fe434338f114ff55943e4cb245c31e36f602a
+index 0000000000000000000000000000000000000000..322de890f864ea740efc2c8b3258eb8ec2cf1263
 --- /dev/null
 +++ b/src/slic3r/GUI/LayerDepotDesignPanel.cpp
-@@ -0,0 +1,468 @@
+@@ -0,0 +1,490 @@
 +#include "I18N.hpp"
 +#include "LayerDepotDesignPanel.hpp"
 +
@@ -16499,6 +16499,9 @@ index 0000000000000000000000000000000000000000..8d0fe434338f114ff55943e4cb245c31
 +namespace {
 +
 +using namespace LayerDepotDesign;
++
++constexpr int panel_min_width_dip = 295;
++constexpr int footer_margin_dip = 12;
 +
 +enum class Number {
 +    diameter, height, tilt, azimuth, transition, flat_layers, walls, center_x, center_y,
@@ -16604,8 +16607,8 @@ index 0000000000000000000000000000000000000000..8d0fe434338f114ff55943e4cb245c31
 +
 +        auto *layout = new wxBoxSizer(wxVERTICAL);
 +        layout->Add(m_scroller, 1, wxEXPAND);
-+        m_status = new ::Label(&m_panel, Label::Body_12, wxEmptyString, LB_AUTO_WRAP);
-+        layout->Add(m_status, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, m_panel.FromDIP(12));
++        m_status = new ::Label(&m_panel, Label::Body_12, wxEmptyString, wxST_NO_AUTORESIZE);
++        layout->Add(m_status, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, m_panel.FromDIP(footer_margin_dip));
 +        m_generate = make_button(&m_panel, _L("Generate toolpaths"), ButtonStyle::Confirm);
 +        layout->Add(m_generate, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, m_panel.FromDIP(12));
 +        auto *output = new wxBoxSizer(wxHORIZONTAL);
@@ -16619,7 +16622,7 @@ index 0000000000000000000000000000000000000000..8d0fe434338f114ff55943e4cb245c31
 +#endif
 +        layout->Add(output, 0, wxEXPAND | wxALL, m_panel.FromDIP(12));
 +        m_panel.SetSizer(layout);
-+        m_panel.SetMinSize(wxSize(m_panel.FromDIP(295), -1));
++        m_panel.SetMinSize(wxSize(m_panel.FromDIP(panel_min_width_dip), -1));
 +
 +        for (auto *input : {m_source, m_fuzzy, m_weave}) {
 +            input->Bind(wxEVT_COMBOBOX, [this](wxCommandEvent &event) {
@@ -16651,6 +16654,10 @@ index 0000000000000000000000000000000000000000..8d0fe434338f114ff55943e4cb245c31
 +            m_panel.CallAfter([this] { if (m_ready) m_plater->stream_layer_depot_design(); });
 +        });
 +#endif
++        m_panel.Bind(wxEVT_SIZE, [this](wxSizeEvent &event) {
++            layout_status();
++            event.Skip();
++        });
 +        m_panel.Bind(wxEVT_DPI_CHANGED, [this](wxDPIChangedEvent &event) {
 +            for (const NumericInput &input : m_numbers) input.widget->Rescale();
 +            for (auto *picker : {m_source, m_fuzzy, m_weave}) picker->Rescale();
@@ -16670,8 +16677,7 @@ index 0000000000000000000000000000000000000000..8d0fe434338f114ff55943e4cb245c31
 +        const bool newly_ready = ready && !m_ready;
 +        m_busy = busy;
 +        m_ready = ready;
-+        m_status->SetLabel(status);
-+        m_status->SetToolTip(status);
++        set_status(status);
 +        update_controls();
 +        if (newly_ready && status.Find('\n') != wxNOT_FOUND)
 +            m_plater->get_notification_manager()->push_notification(into_u8(status));
@@ -16687,6 +16693,22 @@ index 0000000000000000000000000000000000000000..8d0fe434338f114ff55943e4cb245c31
 +    }
 +
 +private:
++    void set_status(const wxString &status)
++    {
++        m_status->SetLabel(status);
++        m_status->SetToolTip(status);
++        layout_status();
++    }
++
++    void layout_status()
++    {
++        // On first open AUI can give the status label a tiny client width before docking the panel.
++        const int width = std::max(m_panel.GetClientSize().x, m_panel.GetMinSize().x);
++        m_status->Wrap(width - 2 * m_panel.FromDIP(footer_margin_dip));
++        m_status->InvalidateBestSize();
++        m_panel.Layout();
++    }
++
 +    wxPanel *section(const wxString &title)
 +    {
 +        auto *area = new wxPanel(m_scroller);
@@ -16830,12 +16852,12 @@ index 0000000000000000000000000000000000000000..8d0fe434338f114ff55943e4cb245c31
 +            return;
 +        const wxULongLong size = wxFileName::GetSize(dialog.GetPath());
 +        if (size == wxInvalidSize || size.GetValue() > 24u * 1024 * 1024) {
-+            m_status->SetLabel(_L("Choose a texture image smaller than 24 MiB."));
++            set_status(_L("Choose a texture image smaller than 24 MiB."));
 +            return;
 +        }
 +        wxImage image;
 +        if (!image.LoadFile(dialog.GetPath(), wxBITMAP_TYPE_ANY) || !image.IsOk()) {
-+            m_status->SetLabel(_L("Could not read the texture image."));
++            set_status(_L("Could not read the texture image."));
 +            return;
 +        }
 +        const int largest = std::max(image.GetWidth(), image.GetHeight());
@@ -16845,7 +16867,7 @@ index 0000000000000000000000000000000000000000..8d0fe434338f114ff55943e4cb245c31
 +                          std::max(1, static_cast<int>(scale * image.GetHeight())), wxIMAGE_QUALITY_HIGH);
 +        }
 +        if (!image.IsOk() || image.GetData() == nullptr) {
-+            m_status->SetLabel(_L("Could not resize the texture image."));
++            set_status(_L("Could not resize the texture image."));
 +            return;
 +        }
 +
