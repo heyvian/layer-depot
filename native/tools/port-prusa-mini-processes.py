@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Port the PrusaSlicer 2.9.8 MINI process presets to OrcaSlicer."""
+"""Port selected PrusaSlicer 2.9.8 process presets to OrcaSlicer."""
 
 import argparse
 import configparser
@@ -17,6 +17,8 @@ PROCESS = re.compile(
     r"print:(?P<height>\d+\.\d+)mm (?P<quality>[A-Z ]+) "
     r"@(?:(?P<base_nozzle>0\.\d+) nozzle )?MINI(?:(?P<shaper>IS) (?P<shaper_nozzle>0\.\d+))?"
 )
+MK4_PROCESS = re.compile(r"print:(\d+\.\d+mm) ((?!SOLUBLE)[A-Z ]+) @MK4IS (0\.25|0\.4|0\.6|0\.8)")
+MK3S_ADDITIONS = ("0.15mm SPEED @MK3", "0.20mm QUALITY @MK3")
 
 # Convert fields which are directly equivalent in the two slicers.
 DIRECT = {
@@ -144,11 +146,11 @@ def format_json(data):
     return json.dumps(data, indent="\t", ensure_ascii=False) + "\n"
 
 
-def resolve_orca_base(process_dir, name):
-    values = json.loads((process_dir / f"{name}.json").read_text(encoding="utf-8"))
+def resolve_orca_preset(preset_dir, name):
+    values = json.loads((preset_dir / f"{name}.json").read_text(encoding="utf-8"))
     parent = values.pop("inherits", "")
     if parent:
-        return resolve_orca_base(process_dir, parent) | values
+        return resolve_orca_preset(preset_dir, parent) | values
     return values
 
 
@@ -158,6 +160,7 @@ def main():
     parser.add_argument("orca_source", type=Path)
     parser.add_argument("--import-zip", type=Path)
     parser.add_argument("--write-system", action="store_true")
+    parser.add_argument("--include-mk4-and-mk3s", action="store_true")
     args = parser.parse_args()
 
     config = configparser.ConfigParser(interpolation=None, strict=False, delimiters=("=",))
@@ -168,6 +171,22 @@ def main():
 
     process_dir = args.orca_source / "resources/profiles/Prusa/process"
     result = {}
+
+    def add(source_name, name, printer, parent, nozzle):
+        if name in result:
+            parser.error(f"duplicate process: {name}")
+        base = resolve_orca_preset(process_dir, parent)
+        settings = convert(resolve_ini(config, source_name), nozzle)
+        result[name] = {
+            "type": "process",
+            "name": name,
+            "inherits": parent,
+            "from": "system",
+            "instantiation": "true",
+            "compatible_printers": [printer],
+            **{key: value for key, value in settings.items() if key == "layer_height" or base.get(key) != value},
+        }
+
     for section in config.sections():
         match = PROCESS.fullmatch(section)
         if match is None:
@@ -177,23 +196,31 @@ def main():
         family = "MINIIS" if shaper else "MINI"
         target = family + (f" {nozzle}" if nozzle != "0.4" else "")
         name = f"{float(height):.2f}mm {quality.title()} @{target} (PrusaSlicer)"
-        if name in result:
-            parser.error(f"duplicate process: {name}")
-        values = resolve_ini(config, section.removeprefix("print:"))
-        result[name] = {
-            "type": "process",
-            "name": name,
-            "inherits": "process_common_miniis" if shaper else "fdm_process_common",
-            "from": "system",
-            "instantiation": "true",
-            "compatible_printers": [f"Prusa {family} {nozzle} nozzle"],
-            **convert(values, nozzle),
-        }
+        add(section.removeprefix("print:"), name, f"Prusa {family} {nozzle} nozzle",
+            "process_common_miniis" if shaper else "fdm_process_common", nozzle)
 
     if len(result) != 39:
         parser.error(f"expected 39 MINI profiles, got {len(result)}")
 
+    if args.include_mk4_and_mk3s:
+        for section in config.sections():
+            match = MK4_PROCESS.fullmatch(section)
+            if not match:
+                continue
+            height, quality, nozzle = match.groups()
+            source_name = section.removeprefix("print:")
+            add(source_name, f"{height} {quality.title()} @MK4 {nozzle} (PrusaSlicer)",
+                f"Prusa MK4 {nozzle} nozzle", "fdm_process_common", nozzle)
+        for source_name in MK3S_ADDITIONS:
+            height, quality, _ = source_name.split()
+            add(source_name, f"{height} {quality.title()} @MK3S (PrusaSlicer)",
+                "Prusa MK3S 0.4 nozzle", "fdm_process_common", "0.4")
+        if len(result) != 62:
+            parser.error(f"expected 62 MINI, MK4 and MK3S profiles, got {len(result)}")
+
     if args.write_system:
+        # Keep the variable layer-height tool within the range of shipped presets.
+        by_printer = {}
         for name, values in result.items():
             target = process_dir / f"{name}.json"
             if target.exists():
@@ -201,11 +228,29 @@ def main():
                 if setting_id:
                     values["setting_id"] = setting_id
             target.write_text(format_json(values), encoding="utf-8")
+            for printer in values["compatible_printers"]:
+                by_printer.setdefault(printer, []).append(float(values["layer_height"]))
+        machine_dir = process_dir.parent / "machine"
+        for printer, heights in by_printer.items():
+            machine_file = machine_dir / f"{printer}.json"
+            config = resolve_orca_preset(machine_dir, printer)
+            overrides = json.loads(machine_file.read_text(encoding="utf-8"))
+            previous = overrides.copy()
+            for key, desired, bound in (("min_layer_height", min(heights), min),
+                                        ("max_layer_height", max(heights), max)):
+                old = config[key]
+                old = float(old[0] if isinstance(old, list) else old)
+                updated = bound(old, desired)
+                if updated != old:
+                    overrides[key] = [f"{updated:g}"]
+            if overrides != previous:
+                machine_file.write_text(format_json(overrides), encoding="utf-8")
 
     if args.import_zip:
+        bundle = "Prusa process presets" if args.include_mk4_and_mk3s else "PrusaSlicer MINI and MINI+"
         metadata = {
-            "id": "layer-depot-prusaslicer-mini-2-9-8",
-            "name": "PrusaSlicer MINI and MINI+",
+            "id": "layer-depot-prusaslicer-2-9-8" if args.include_mk4_and_mk3s else "layer-depot-prusaslicer-mini-2-9-8",
+            "name": bundle,
             "version": "1.0.0",
             "description": f"Process settings adapted from PrusaSlicer 2.9.8. Source: {SOURCE_URL}",
             "author": "Layer Depot and Prusa Research",
@@ -213,12 +258,12 @@ def main():
         }
         with zipfile.ZipFile(args.import_zip, "w", compression=zipfile.ZIP_DEFLATED) as archive:
             archive.comment = (
-                "Layer Depot MINI and MINI+ process presets. Licensed under AGPL-3.0.\n"
+                f"Layer Depot {bundle}. Licensed under AGPL-3.0.\n"
                 f"PrusaSlicer 2.9.8 source: {SOURCE_URL}\n\n"
             ).encode() + (args.orca_source / "LICENSE.txt").read_bytes()
             archive.writestr("bundle_structure.json", format_json(metadata))
             for name, profile in sorted(result.items()):
-                merged = resolve_orca_base(process_dir, profile["inherits"]) | profile
+                merged = resolve_orca_preset(process_dir, profile["inherits"]) | profile
                 imported = {key: value for key, value in merged.items()
                             if key not in {"setting_id", "instantiation", "inherits"}}
                 imported.update({"from": "User", "version": "2.5.3.0"})

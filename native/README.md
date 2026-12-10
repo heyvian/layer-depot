@@ -2,13 +2,17 @@
 
 The native preview builds OrcaSlicer v2.5.3 at commit `40c05129f566f3aef354ef4f9a6b3761fc678365` with the changes in `orca-layer-depot.patch`. The Windows x64 build uses Visual Studio's clang-cl, CMake 4.3.0 and Ninja 1.13.2.
 
-Run **Build the native Layer Depot preview** in GitHub Actions. A successful run produces the `Layer-Depot-Native-0.3.7-Windows-x64.zip` archive. Extract it and open **Layer Depot.exe** from the top-level folder. Prepare, Preview, Design and printing run in the Layer Depot window. The version folder includes the upstream license, the source patch and exact build provenance.
+Run **Build the native Layer Depot preview** in GitHub Actions. A successful run produces the `Layer-Depot-Native-0.3.8-Windows-x64.zip` archive. Extract it and open **Layer Depot.exe** from the top-level folder. Prepare, Preview, Design and printing run in the Layer Depot window. The version folder includes the upstream license, the source patch and exact build provenance.
 
 ## Prusa MINI and MINI+ process presets
 
-The preset pack includes the 39 MINI and MINI+ processes from PrusaSlicer 2.9.8, adapted to OrcaSlicer process settings for 0.25, 0.4, 0.6 and 0.8 mm nozzles. Select **Prusa MINI** for standard firmware settings or **Prusa MINIIS** for Input Shaper.
+Layer Depot 0.3.8 includes 62 process presets adapted from PrusaSlicer 2.9.8. The **Process** list shows the presets for the selected printer and nozzle.
 
-For Layer Depot 0.3.7, enable the matching printer and nozzle in the printer list, then open **File → Import → Import Configs** and select the preset ZIP directly. The matching **PrusaSlicer** entries appear in the **Process** list. [Download the preset ZIP](downloads/Layer-Depot-Prusa-MINI-Presets.zip)
+- **MINI and MINI+** have all 39 options for 0.25, 0.4, 0.6 and 0.8 mm nozzles. Select **Prusa MINI** for standard firmware settings or **Prusa MINIIS** for Input Shaper.
+- **Prusa MK4** has 21 PrusaSlicer Input Shaper options for 0.25, 0.4, 0.6 and 0.8 mm nozzles.
+- **Prusa MK3S** has the **0.15 mm Speed** and **0.20 mm Quality** options for a 0.4 mm nozzle.
+
+For Layer Depot 0.3.7, enable the matching printer and nozzle in the printer list, then open **File → Import → Import Configs** and select a preset ZIP directly. The matching **PrusaSlicer** entries appear in the **Process** list. [Download all 62 presets](downloads/Layer-Depot-Prusa-Process-Presets.zip) · [Download the 39 MINI presets](downloads/Layer-Depot-Prusa-MINI-Presets.zip)
 
 The settings are adapted from Prusa Research’s AGPL-3.0 PrusaSlicer preset bundle 2.4.14. [Source](https://github.com/prusa3d/PrusaSlicer/blob/9d6d12461f0ac466fa3f923a266a6ba818ef464a/resources/profiles/PrusaResearch.ini)
 
@@ -70,4 +74,4 @@ The launcher links its checked-in Windows icon resource. After changing `assets/
 
 The upstream compatibility workflow compiles the portable MINI serial and Design code against the latest stable Orca source. Its fixtures inspect generated XYZ and extrusion moves and validate that a textured tilted tube passes the serial streamer's G-code preflight.
 
-Select **Publish the tested native ZIP as a GitHub preview release** when dispatching the workflow to publish the verified archive as `native-v0.3.7` and make it the current GitHub download. The native launcher checks `native-v` releases, verifies the ZIP's GitHub SHA-256 digest, and stages the newer version directory. Use **Restart to update** in the app once it is ready, or open **Layer Depot.exe** again to start the staged version.
+Select **Publish the tested native ZIP as a GitHub preview release** when dispatching the workflow to publish the verified archive as `native-v0.3.8` and make it the current GitHub download. The native launcher checks `native-v` releases, verifies the ZIP's GitHub SHA-256 digest, and stages the newer version directory. Use **Restart to update** in the app once it is ready, or open **Layer Depot.exe** again to start the staged version.
