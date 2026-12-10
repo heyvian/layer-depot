@@ -139,12 +139,20 @@ func verifyRuntime(directory string) error {
 	return nil
 }
 
+// Check each package-owned directory without following symlinks or Windows
+// junctions. The enclosing install path can have a different canonical spelling.
+func directDirectory(path string) bool {
+	info, err := os.Lstat(path)
+	return err == nil && info.IsDir()
+}
+
 func runtimePath(root, text string) (string, error) {
 	if _, valid := parseVersion(text); !valid {
 		return "", fmt.Errorf("invalid installed version %q", text)
 	}
-	dir := filepath.Join(root, "versions", text)
-	if resolved, err := filepath.EvalSymlinks(dir); err != nil || !samePath(resolved, dir) {
+	versions := filepath.Join(root, "versions")
+	dir := filepath.Join(versions, text)
+	if !directDirectory(versions) || !directDirectory(dir) {
 		return "", fmt.Errorf("missing or redirected version folder %s", text)
 	}
 	if err := verifyRuntime(dir); err != nil {
@@ -206,7 +214,11 @@ func currentVersion(root string) (string, error) {
 }
 
 func installedVersions(root string) ([]string, error) {
-	entries, err := os.ReadDir(filepath.Join(root, "versions"))
+	versions := filepath.Join(root, "versions")
+	if !directDirectory(versions) {
+		return nil, errors.New("Layer Depot's versions folder is missing or redirected")
+	}
+	entries, err := os.ReadDir(versions)
 	if err != nil {
 		return nil, errors.New("Layer Depot's versions folder is missing")
 	}

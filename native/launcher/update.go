@@ -317,7 +317,7 @@ func stageRelease(root, archive string, available verifiedRelease) error {
 		return writeJSON(filepath.Join(root, stagedFile), available)
 	}
 	versions := filepath.Join(root, "versions")
-	if resolved, err := filepath.EvalSymlinks(versions); err != nil || !samePath(versions, resolved) {
+	if !directDirectory(versions) {
 		return errors.New("the versions folder is missing or redirected")
 	}
 	destination := filepath.Join(versions, available.Version)

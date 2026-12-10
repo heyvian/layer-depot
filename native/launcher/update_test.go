@@ -9,7 +9,9 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -157,6 +159,51 @@ func TestStageKeepsEarlierVersionAndRequiresMatchingProof(t *testing.T) {
 	different := verifiedRelease{available.Version, strings.Repeat("b", 64)}
 	if err := stageRelease(root, archive, different); err == nil {
 		t.Fatal("an existing version directory was accepted for a different digest")
+	}
+}
+
+func directoryAlias(t *testing.T, target, link string) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		output, err := exec.Command("cmd.exe", "/c", "mklink", "/J", link, target).CombinedOutput()
+		if err != nil {
+			t.Skipf("cannot create an NTFS directory junction: %v (%s)", err, output)
+		}
+		return
+	}
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestRuntimeDistinguishesInstallAliasesFromRedirectedVersionFolders(t *testing.T) {
+	installed := t.TempDir()
+	runtimeFixture(t, installed, "0.3.0")
+
+	rootAlias := filepath.Join(t.TempDir(), "install")
+	directoryAlias(t, installed, rootAlias)
+	if _, err := runtimePath(rootAlias, "0.3.0"); err != nil {
+		t.Fatalf("could not open a complete install at an aliased path: %v", err)
+	}
+
+	root := t.TempDir()
+	versions := filepath.Join(root, "versions")
+	directoryAlias(t, filepath.Join(installed, "versions"), versions)
+	if _, err := runtimePath(root, "0.3.0"); err == nil {
+		t.Fatal("runtime accepted a redirected versions directory")
+	}
+	if _, err := installedVersions(root); err == nil {
+		t.Fatal("version discovery accepted a redirected versions directory")
+	}
+
+	root = t.TempDir()
+	versions = filepath.Join(root, "versions")
+	if err := os.Mkdir(versions, 0755); err != nil {
+		t.Fatal(err)
+	}
+	directoryAlias(t, filepath.Join(installed, "versions", "0.3.0"), filepath.Join(versions, "0.3.0"))
+	if _, err := runtimePath(root, "0.3.0"); err == nil {
+		t.Fatal("runtime accepted a redirected version directory")
 	}
 }
 
