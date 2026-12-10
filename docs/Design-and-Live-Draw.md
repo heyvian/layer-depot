@@ -4,7 +4,7 @@
 
 ## Generate toolpaths in Design
 
-Open **Prepare → Design**. Use a MINI-family preset, **Plate 1**, one filament, zero slicer Z offset, and the stock 180 × 180 × 180 mm volume with no excluded bed regions.
+Click the arrow next to **Prepare** and choose **Design**. Click **Prepare** itself to return to the standard slicer workspace. Use a MINI-family preset, **Plate 1**, one filament, zero slicer Z offset, and the stock 180 × 180 × 180 mm volume with no excluded bed regions.
 
 - **Tilted tube** starts with flat layers and gradually tilts the wall loops, moving XY and Z together. Set the diameter, height, tilt, transition, and wall count.
 - **Placed model surface** traces one printable, watertight solid with one closed exterior outline per layer. It generates walls only and excludes holes, islands, modifier volumes, and bridges.

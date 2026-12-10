@@ -20,7 +20,7 @@ Layer Depot sends numbered, checksummed text G-code and waits for printer acknow
 
 ## Design and Live Draw
 
-Open the **Prepare** dropdown and choose **Design**. In the current source, **Design** generates tilted tubes and textured exterior walls with image-driven relief and flow, fuzzy skin, and weave effects. Generate the toolpaths, inspect extrusion and travel in **Preview**, and export the G-code or stream it to the MINI+. Check the native release notes for which tools are included in a download. [Design beta guide](native/README.md#design-beta)
+Click the arrow next to **Prepare** and choose **Design**. In the current source, **Design** generates tilted tubes and textured exterior walls with image-driven relief and flow, fuzzy skin, and weave effects. Generate the toolpaths, inspect extrusion and travel in **Preview**, and export the G-code or stream it to the MINI+. Check the native release notes for which tools are included in a download. [Design beta guide](native/README.md#design-beta)
 
 **Live Draw** opens in Practice with the selected printer preset. The print-head ghost follows your drawing target and a separate marker shows the confirmed printer position. Practice supports reference models and preset-specific or custom nozzle-aligned toolhead meshes. Live USB drawing uses a stock Prusa MINI-family preset. [Live Draw guide](native/README.md#live-draw-on-windows)
 

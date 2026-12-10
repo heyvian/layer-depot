@@ -23577,7 +23577,7 @@ index 0000000000000000000000000000000000000000..92edc420b1e543295960c5efd0cbd105
 +
 +} // namespace Slic3r::GUI
 diff --git a/src/slic3r/GUI/MainFrame.cpp b/src/slic3r/GUI/MainFrame.cpp
-index 7208bc673933b93658ce59269f0a5b052ac199f1..7bd3a2c3ef4e0615f56862f0d8f2107597b64978 100644
+index 7208bc673933b93658ce59269f0a5b052ac199f1..65a8e1438a1be3b89db995ce9939f372426a4540 100644
 --- a/src/slic3r/GUI/MainFrame.cpp
 +++ b/src/slic3r/GUI/MainFrame.cpp
 @@ -68,6 +68,7 @@
@@ -23650,14 +23650,12 @@ index 7208bc673933b93658ce59269f0a5b052ac199f1..7bd3a2c3ef4e0615f56862f0d8f21075
          m_plater->apply_background_progress();
          m_print_enable = get_enable_print_status();
          m_print_btn->Enable(m_print_enable);
-@@ -1246,6 +1265,27 @@ void MainFrame::update_layout()
+@@ -1246,6 +1265,25 @@ void MainFrame::update_layout()
          }
  #endif
          m_tabpanel->InsertPage(prepare_pos, TAB_ID_PREPARE, m_plater, _L("Prepare"), "tab_3d_active");
 +        if (wxGetApp().is_editor()) {
-+            const wxString workspace_arrow = wxS("  \u25BE");
-+            m_tabpanel->SetPageText(prepare_pos, _L("Prepare") + workspace_arrow);
-+            m_tabpanel->GetBtnsListCtrl()->SetPageMenu(prepare_pos, [this](wxWindow& button) {
++            m_tabpanel->GetBtnsListCtrl()->SetPageMenu(prepare_pos, _L("Choose workspace"), [this](wxWindow& button) {
 +                const wxWeakRef<MainFrame> frame(this);
 +                if (m_plater == nullptr)
 +                    return false;
@@ -23678,6 +23676,15 @@ index 7208bc673933b93658ce59269f0a5b052ac199f1..7bd3a2c3ef4e0615f56862f0d8f21075
          m_tabpanel->InsertPage(prepare_pos + 1, TAB_ID_PREVIEW, m_plater, _L("Preview"), "tab_preview_active");
          m_main_sizer->Add(m_tabpanel, 1, wxEXPAND | wxTOP, 0);
  
+@@ -1263,6 +1301,8 @@ void MainFrame::update_layout()
+ 
+                 if (!preview_only_hint())
+                     return;
++                if (!evt.GetInt())
++                    set_layer_depot_design_mode(false);
+             }
+             evt.Skip();
+         });
 @@ -1340,6 +1380,7 @@ void MainFrame::shutdown()
      if (ProjectPanel* project = ProjectPanel::if_built())
          project->shutdown();
@@ -23695,7 +23702,7 @@ index 7208bc673933b93658ce59269f0a5b052ac199f1..7bd3a2c3ef4e0615f56862f0d8f21075
          if (panel == m_plater) {
              if (m_last_selected_tab == TAB_ID_PREPARE) {
                  wxPostEvent(m_plater, SimpleEvent(EVT_GLVIEWTOOLBAR_3D));
-@@ -1791,6 +1834,64 @@ bool MainFrame::is_prepare_or_preview_tab() const
+@@ -1791,6 +1834,62 @@ bool MainFrame::is_prepare_or_preview_tab() const
      return tab == TAB_ID_PREPARE || tab == TAB_ID_PREVIEW;
  }
  
@@ -23719,8 +23726,6 @@ index 7208bc673933b93658ce59269f0a5b052ac199f1..7bd3a2c3ef4e0615f56862f0d8f21075
 +    m_layer_depot_design_mode = enabled;
 +    if (!enabled)
 +        m_plater->clear_layer_depot_design_preview();
-+    if (const int page = m_tabpanel->FindPageByName(TAB_ID_PREPARE); page != wxNOT_FOUND)
-+        m_tabpanel->SetPageText(page, (enabled ? _L("Design") : _L("Prepare")) + wxS("  \u25BE"));
 +    update_layer_depot_design_dock();
 +    refresh_layer_depot_design_actions();
 +    fit_tab_labels();
@@ -23760,7 +23765,7 @@ index 7208bc673933b93658ce59269f0a5b052ac199f1..7bd3a2c3ef4e0615f56862f0d8f21075
  void MainFrame::fit_tab_labels()
  {
      if (!m_tabpanel || !m_slice_option_btn) // ignore layout change while slice/print buttons not visible
-@@ -2054,7 +2155,7 @@ bool MainFrame::can_export_supports() const
+@@ -2054,7 +2153,7 @@ bool MainFrame::can_export_supports() const
  
  bool MainFrame::can_export_gcode() const
  {
@@ -23769,7 +23774,7 @@ index 7208bc673933b93658ce59269f0a5b052ac199f1..7bd3a2c3ef4e0615f56862f0d8f21075
          return false;
  
      if (m_plater->model().objects.empty())
-@@ -2074,7 +2175,7 @@ bool MainFrame::can_export_gcode() const
+@@ -2074,7 +2173,7 @@ bool MainFrame::can_export_gcode() const
  
  bool MainFrame::can_export_all_gcode() const
  {
@@ -23778,7 +23783,7 @@ index 7208bc673933b93658ce59269f0a5b052ac199f1..7bd3a2c3ef4e0615f56862f0d8f21075
          return false;
  
      if (m_plater->model().objects.empty())
-@@ -2180,7 +2281,8 @@ bool MainFrame::can_delete_all() const
+@@ -2180,7 +2279,8 @@ bool MainFrame::can_delete_all() const
  
  bool MainFrame::can_reslice() const
  {
@@ -23788,7 +23793,7 @@ index 7208bc673933b93658ce59269f0a5b052ac199f1..7bd3a2c3ef4e0615f56862f0d8f21075
  }
  
  namespace {
-@@ -2198,6 +2300,7 @@ const char* print_select_type_key(MainFrame::PrintSelectType type)
+@@ -2198,6 +2298,7 @@ const char* print_select_type_key(MainFrame::PrintSelectType type)
      case MainFrame::eSendToPrinter:       return "send_to_printer";
      case MainFrame::eSendToPrinterAll:    return "send_to_printer_all";
      case MainFrame::ePrintMultiMachine:   return "print_multi_machine";
@@ -23796,7 +23801,7 @@ index 7208bc673933b93658ce59269f0a5b052ac199f1..7bd3a2c3ef4e0615f56862f0d8f21075
      case MainFrame::eUploadGcode:         break; // Orca: no dropdown entry, never selectable
      }
      return "";
-@@ -2216,6 +2319,7 @@ wxString print_select_type_label(MainFrame::PrintSelectType type)
+@@ -2216,6 +2317,7 @@ wxString print_select_type_label(MainFrame::PrintSelectType type)
      case MainFrame::eSendToPrinter:       return _L("Send");
      case MainFrame::eSendToPrinterAll:    return _L("Send all");
      case MainFrame::ePrintMultiMachine:   return _L("Send to Multi-device");
@@ -23804,7 +23809,7 @@ index 7208bc673933b93658ce59269f0a5b052ac199f1..7bd3a2c3ef4e0615f56862f0d8f21075
      case MainFrame::eUploadGcode:         break; // Orca: no dropdown entry, never selectable
      }
      return _L("Print plate");
-@@ -2224,10 +2328,22 @@ wxString print_select_type_label(MainFrame::PrintSelectType type)
+@@ -2224,10 +2326,22 @@ wxString print_select_type_label(MainFrame::PrintSelectType type)
  
  std::vector<MainFrame::PrintSelectType> MainFrame::available_print_actions() const
  {
@@ -23827,7 +23832,7 @@ index 7208bc673933b93658ce59269f0a5b052ac199f1..7bd3a2c3ef4e0615f56862f0d8f21075
      if (preset_bundle && !preset_bundle->is_bbl_vendor() && !use_printer_agents) {
          // ThirdParty actions
          actions.push_back(eSendGcode);
-@@ -2267,11 +2383,45 @@ std::vector<MainFrame::PrintSelectType> MainFrame::available_print_actions() con
+@@ -2267,11 +2381,45 @@ std::vector<MainFrame::PrintSelectType> MainFrame::available_print_actions() con
      return actions;
  }
  
@@ -23874,7 +23879,7 @@ index 7208bc673933b93658ce59269f0a5b052ac199f1..7bd3a2c3ef4e0615f56862f0d8f21075
      m_print_enable = get_enable_print_status();
      m_print_btn->Enable(m_print_enable);
      this->Layout();
-@@ -2391,6 +2541,8 @@ wxBoxSizer* MainFrame::create_side_tools()
+@@ -2391,6 +2539,8 @@ wxBoxSizer* MainFrame::create_side_tools()
  
      m_slice_btn->Bind(wxEVT_BUTTON, [this](wxCommandEvent& event)
          {
@@ -23883,7 +23888,7 @@ index 7208bc673933b93658ce59269f0a5b052ac199f1..7bd3a2c3ef4e0615f56862f0d8f21075
  
              //this->m_plater->select_view_3D("Preview");
              m_plater->exit_gizmo();
-@@ -2418,6 +2570,23 @@ wxBoxSizer* MainFrame::create_side_tools()
+@@ -2418,6 +2568,23 @@ wxBoxSizer* MainFrame::create_side_tools()
  
      m_print_btn->Bind(wxEVT_BUTTON, [this](wxCommandEvent& event)
          {
@@ -23907,7 +23912,7 @@ index 7208bc673933b93658ce59269f0a5b052ac199f1..7bd3a2c3ef4e0615f56862f0d8f21075
              //this->m_plater->select_view_3D("Preview");
              if (m_print_select == ePrintAll || m_print_select == ePrintPlate || m_print_select == ePrintMultiMachine)
              {
-@@ -2520,6 +2689,8 @@ wxBoxSizer* MainFrame::create_side_tools()
+@@ -2520,6 +2687,8 @@ wxBoxSizer* MainFrame::create_side_tools()
  
  bool MainFrame::get_enable_slice_status()
  {
@@ -23916,7 +23921,7 @@ index 7208bc673933b93658ce59269f0a5b052ac199f1..7bd3a2c3ef4e0615f56862f0d8f21075
      bool enable = true;
  
      bool on_slicing = m_plater->is_background_process_slicing();
-@@ -2571,6 +2742,15 @@ bool MainFrame::get_enable_slice_status()
+@@ -2571,6 +2740,15 @@ bool MainFrame::get_enable_slice_status()
  
  bool MainFrame::get_enable_print_status()
  {
@@ -23932,7 +23937,7 @@ index 7208bc673933b93658ce59269f0a5b052ac199f1..7bd3a2c3ef4e0615f56862f0d8f21075
      bool enable = true;
  
      PartPlateList &part_plate_list = m_plater->get_partplate_list();
-@@ -2591,6 +2771,12 @@ bool MainFrame::get_enable_print_status()
+@@ -2591,6 +2769,12 @@ bool MainFrame::get_enable_print_status()
          }
          enable = enable && !is_all_plates;
      }
@@ -23945,7 +23950,7 @@ index 7208bc673933b93658ce59269f0a5b052ac199f1..7bd3a2c3ef4e0615f56862f0d8f21075
      else if (m_print_select == eExportGcode)
      {
          if (!current_plate->is_slice_result_valid())
-@@ -2847,6 +3033,8 @@ void MainFrame::on_sys_color_changed()
+@@ -2847,6 +3031,8 @@ void MainFrame::on_sys_color_changed()
  
      if (DiffPresetDialog* dialog = DiffPresetDialog::if_built())
          dialog->on_sys_color_changed();
@@ -23954,7 +23959,7 @@ index 7208bc673933b93658ce59269f0a5b052ac199f1..7bd3a2c3ef4e0615f56862f0d8f21075
  
      // BBS
      m_tabpanel->Rescale();
-@@ -2909,6 +3097,28 @@ wxMenu* MainFrame::generate_help_menu()
+@@ -2909,6 +3095,28 @@ wxMenu* MainFrame::generate_help_menu()
          [](wxCommandEvent&) { wxGetApp().keyboard_shortcuts(ShortcutContext::Global); });
      // Show Beginner's Tutorial
      append_menu_item(helpMenu, wxID_ANY, _L("Setup Wizard"), _L("Setup Wizard"), [](wxCommandEvent &) {wxGetApp().ShowUserGuide();});
@@ -23983,7 +23988,7 @@ index 7208bc673933b93658ce59269f0a5b052ac199f1..7bd3a2c3ef4e0615f56862f0d8f21075
  
      helpMenu->AppendSeparator();
  
-@@ -2954,10 +3164,15 @@ wxMenu* MainFrame::generate_help_menu()
+@@ -2954,10 +3162,15 @@ wxMenu* MainFrame::generate_help_menu()
          }, "", nullptr, []() {
              return true;
          });
@@ -24000,7 +24005,7 @@ index 7208bc673933b93658ce59269f0a5b052ac199f1..7bd3a2c3ef4e0615f56862f0d8f21075
      append_menu_item(helpMenu, wxID_ANY, about_title, about_title,
              [](wxCommandEvent&) { Slic3r::GUI::about(); });
  #endif
-@@ -3159,8 +3374,11 @@ void MainFrame::init_menubar_as_editor()
+@@ -3159,8 +3372,11 @@ void MainFrame::init_menubar_as_editor()
              [this]() {return can_export_all_gcode(); }, this);
  
          append_menu_item(export_menu, wxID_ANY, _L("Export G-code") + dots/* + "\t" + ctrl + "G"*/, _L("Export current plate as G-code"),
@@ -24014,7 +24019,7 @@ index 7208bc673933b93658ce59269f0a5b052ac199f1..7bd3a2c3ef4e0615f56862f0d8f21075
  
          append_menu_item(export_menu, wxID_ANY, _L("Export toolpaths as OBJ") + dots, _L("Export toolpaths as OBJ"),
              [this](wxCommandEvent&) { if (m_plater != nullptr) m_plater->export_toolpaths_to_obj(); }, "menu_export_toolpaths", nullptr,
-@@ -3938,7 +4156,7 @@ void MainFrame::init_menubar_as_gcodeviewer()
+@@ -3938,7 +4154,7 @@ void MainFrame::init_menubar_as_gcodeviewer()
              [](wxCommandEvent&) { start_new_slicer(); }, "", nullptr,
              []() {return true; }, this);
          fileMenu->AppendSeparator();
@@ -24023,7 +24028,7 @@ index 7208bc673933b93658ce59269f0a5b052ac199f1..7bd3a2c3ef4e0615f56862f0d8f21075
              [this](wxCommandEvent&) { Close(false); });
      }
  
-@@ -3983,7 +4201,7 @@ void MainFrame::update_menubar()
+@@ -3983,7 +4199,7 @@ void MainFrame::update_menubar()
  
  void MainFrame::reslice_now()
  {
@@ -24032,7 +24037,7 @@ index 7208bc673933b93658ce59269f0a5b052ac199f1..7bd3a2c3ef4e0615f56862f0d8f21075
          m_plater->reslice();
  }
  
-@@ -4457,6 +4675,10 @@ void MainFrame::on_config_changed(DynamicPrintConfig* config) const
+@@ -4457,6 +4673,10 @@ void MainFrame::on_config_changed(DynamicPrintConfig* config) const
  
  void MainFrame::set_print_button_to_default(PrintSelectType select_type)
  {
@@ -24043,7 +24048,7 @@ index 7208bc673933b93658ce59269f0a5b052ac199f1..7bd3a2c3ef4e0615f56862f0d8f21075
      // Orca: keep the user's remembered print/export action instead of resetting it to the computed
      // default. get_remembered_print_select() already rejects anything this printer does not offer.
      PrintSelectType remembered;
-@@ -4857,7 +5079,7 @@ std::string MainFrame::get_dir_name(const wxString &full_name) const
+@@ -4857,7 +5077,7 @@ std::string MainFrame::get_dir_name(const wxString &full_name) const
  // ----------------------------------------------------------------------------
  
  SettingsDialog::SettingsDialog(MainFrame* mainframe)
@@ -24101,7 +24106,7 @@ index d4ca99a5a2b6331baf6fabbb1bac082d99af60a6..af804292f7cef964e86a6f51c6b8a11b
      SideButton* m_slice_btn{ nullptr };
      SideButton* m_slice_option_btn{ nullptr };
 diff --git a/src/slic3r/GUI/Notebook.cpp b/src/slic3r/GUI/Notebook.cpp
-index bc713225585292fe433fb078cd0dded128dca58e..296d2743a5acf5320925e7d10fe0930b9b315f24 100644
+index bc713225585292fe433fb078cd0dded128dca58e..87e4f2a36a2043230747fee90ad85879768f2833 100644
 --- a/src/slic3r/GUI/Notebook.cpp
 +++ b/src/slic3r/GUI/Notebook.cpp
 @@ -11,6 +11,7 @@
@@ -24112,7 +24117,7 @@ index bc713225585292fe433fb078cd0dded128dca58e..296d2743a5acf5320925e7d10fe0930b
  #include <utility>
  #include <string>
  #include <algorithm>
-@@ -20,6 +21,7 @@
+@@ -20,10 +21,29 @@
  #include <wx/event.h>
  #include <wx/gdicmn.h>
  #include <wx/sizer.h>
@@ -24120,7 +24125,95 @@ index bc713225585292fe433fb078cd0dded128dca58e..296d2743a5acf5320925e7d10fe0930b
  #include <wx/window.h>
  
  wxDEFINE_EVENT(wxCUSTOMEVT_NOTEBOOK_SEL_CHANGED, wxCommandEvent);
-@@ -196,16 +198,8 @@ bool ButtonsListCtrl::InsertPage(size_t n, const wxString &text, bool bSelect /*
+ 
++namespace {
++
++StateColor tab_background(bool selected)
++{
++    const wxColour normal = selected ? wxColour(0, 150, 136) : wxColour(59, 68, 70);
++    const wxColour hover = selected ? normal : wxColour(107, 107, 107);
++    return StateColor(std::pair{hover, (int) StateColor::Hovered}, std::pair{normal, (int) StateColor::Normal});
++}
++
++void rescale_page_menu(Button& menu, int em)
++{
++    menu.SetPaddingSize({menu.FromDIP(4), 0});
++    menu.SetMinSize({24 * em / 10, 36 * em / 10});
++    menu.Rescale();
++}
++
++} // namespace
++
+ ButtonsListCtrl::ButtonsListCtrl(wxWindow *parent, wxBoxSizer* side_tools) :
+     wxControl(parent, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxBORDER_NONE | wxTAB_TRAVERSAL)
+ {
+@@ -118,6 +138,10 @@ void ButtonsListCtrl::Rescale()
+         btn->SetMinSize({(btn->GetLabel().empty() ? 40 : 132) * em / 10, 36 * em / 10});
+         btn->Rescale();
+     }
++    for (Button* menu : m_pageMenuButtons) {
++        if (menu != nullptr)
++            rescale_page_menu(*menu, em);
++    }
+ 
+     // BBS: no gap
+     //m_btn_margin = std::lround(0.3 * em);
+@@ -132,18 +156,14 @@ void ButtonsListCtrl::SetSelection(int sel)
+ {
+     if (m_selection == sel && sel >= 0 && sel < static_cast<int>(m_pageButtons.size()))
+         return;
+-    // BBS: change button color
+-    wxColour selected_btn_bg("#009688");    // Gradient #009688
+-    if (m_selection >= 0 && m_selection < static_cast<int>(m_pageButtons.size())) {
+-        StateColor bg_color = StateColor(
+-        std::pair{wxColour(107, 107, 107), (int) StateColor::Hovered},
+-        std::pair{wxColour(59, 68, 70), (int) StateColor::Normal});
+-        m_pageButtons[m_selection]->SetBackgroundColor(bg_color);
+-        StateColor text_color = StateColor(
+-        std::pair{wxColour(254,254, 254), (int) StateColor::Normal}
+-        );
+-        m_pageButtons[m_selection]->SetTextColor(text_color);
+-    }
++    const auto update_background = [this](int index, bool selected) {
++        const StateColor color = tab_background(selected);
++        m_pageButtons[index]->SetBackgroundColor(color);
++        if (Button* menu = m_pageMenuButtons[index])
++            menu->SetBackgroundColor(color);
++    };
++    if (m_selection >= 0 && m_selection < static_cast<int>(m_pageButtons.size()))
++        update_background(m_selection, false);
+ 
+     if (sel < 0 || sel >= static_cast<int>(m_pageButtons.size())) {
+         m_selection = -1;
+@@ -152,17 +172,7 @@ void ButtonsListCtrl::SetSelection(int sel)
+     }
+ 
+     m_selection = sel;
+-
+-    StateColor bg_color = StateColor(
+-        std::pair{wxColour(0, 150, 136), (int) StateColor::Hovered},
+-        std::pair{wxColour(0,150, 136), (int) StateColor::Normal});
+-    m_pageButtons[m_selection]->SetBackgroundColor(bg_color);
+-
+-    StateColor text_color = StateColor(
+-        std::pair{wxColour(254, 254, 254), (int) StateColor::Normal}
+-        );
+-    m_pageButtons[m_selection]->SetTextColor(text_color);
+-    
++    update_background(m_selection, true);
+     Refresh();
+ }
+ 
+@@ -188,27 +198,16 @@ bool ButtonsListCtrl::InsertPage(size_t n, const wxString &text, bool bSelect /*
+     //BBS set size for button
+     btn->SetMinSize({(text.empty() ? 40 : 136) * em / 10, 36 * em / 10});
+ 
+-    StateColor bg_color = StateColor(
+-        std::pair{wxColour(107, 107, 107), (int) StateColor::Hovered},
+-        std::pair{wxColour(59, 68, 70), (int) StateColor::Normal});
+-
+-    btn->SetBackgroundColor(bg_color);
++    btn->SetBackgroundColor(tab_background(false));
      StateColor text_color = StateColor(
          std::pair{wxColour(254,254, 254), (int) StateColor::Normal});
      btn->SetTextColor(text_color);
@@ -24139,11 +24232,15 @@ index bc713225585292fe433fb078cd0dded128dca58e..296d2743a5acf5320925e7d10fe0930b
      });
      Slic3r::GUI::wxGetApp().UpdateDarkUI(btn);
      m_pageButtons.insert(m_pageButtons.begin() + n, btn);
-@@ -217,6 +211,33 @@ bool ButtonsListCtrl::InsertPage(size_t n, const wxString &text, bool bSelect /*
++    m_pageMenuButtons.insert(m_pageMenuButtons.begin() + n, nullptr);
+     m_pageLabels.insert(m_pageLabels.begin() + n, text); // ORCA
+     m_pageIcons.insert(m_pageIcons.begin() + n, bmp_name);
+     m_buttons_sizer->Insert(n, new wxSizerItem(btn));
+@@ -217,6 +216,51 @@ bool ButtonsListCtrl::InsertPage(size_t n, const wxString &text, bool bSelect /*
      return true;
  }
  
-+void ButtonsListCtrl::request_page_selection(Button* button)
++void ButtonsListCtrl::request_page_selection(Button* button, bool from_page_menu)
 +{
 +    const auto it = std::find(m_pageButtons.begin(), m_pageButtons.end(), button);
 +    if (it == m_pageButtons.end())
@@ -24151,21 +24248,39 @@ index bc713225585292fe433fb078cd0dded128dca58e..296d2743a5acf5320925e7d10fe0930b
 +
 +    wxCommandEvent event(wxCUSTOMEVT_NOTEBOOK_SEL_CHANGED);
 +    event.SetId(static_cast<int>(it - m_pageButtons.begin()));
++    event.SetInt(from_page_menu);
 +    wxPostEvent(GetParent(), event);
 +}
 +
-+void ButtonsListCtrl::SetPageMenu(size_t n, std::function<bool(wxWindow&)> show_menu)
++void ButtonsListCtrl::SetPageMenu(size_t n, const wxString& label, std::function<bool(wxWindow&)> show_menu)
 +{
-+    if (n >= m_pageButtons.size())
++    if (n >= m_pageButtons.size() || m_pageMenuButtons[n] != nullptr)
 +        return;
 +
 +    Button* button = m_pageButtons[n];
-+    button->Bind(wxEVT_BUTTON, [this, button, show_menu = std::move(show_menu)](wxCommandEvent&) {
-+        // Consume the ordinary click. Selection follows only a confirmed menu choice.
-+        button->CallAfter([this, button, show_menu] {
++    auto* menu = new Button(this, wxEmptyString, "sidebutton_dropdown", wxNO_BORDER, 14);
++    menu->SetName(label);
++    menu->SetToolTip(label);
++    menu->SetCornerRadius(0);
++    menu->SetIconSpacing(0);
++    menu->SetBackgroundColor(tab_background(m_selection == static_cast<int>(n)));
++    rescale_page_menu(*menu, em_unit(this));
++    Slic3r::GUI::wxGetApp().UpdateDarkUI(menu);
++
++    // Keep both hit areas in one grid cell so tab indices and label compaction stay aligned.
++    m_buttons_sizer->Detach(button);
++    auto* split = new wxBoxSizer(wxHORIZONTAL);
++    split->Add(button, 0, wxALIGN_CENTER_VERTICAL);
++    split->Add(menu, 0, wxALIGN_CENTER_VERTICAL | wxLEFT, FromDIP(1));
++    m_buttons_sizer->Insert(n, split);
++    m_pageMenuButtons[n] = menu;
++    m_sizer->Layout();
++
++    menu->Bind(wxEVT_BUTTON, [this, button, menu, show_menu = std::move(show_menu)](wxCommandEvent&) {
++        menu->CallAfter([this, page = wxWeakRef<Button>(button), menu, show_menu] {
 +            const wxWeakRef<ButtonsListCtrl> control(this);
-+            if (button->IsShownOnScreen() && show_menu(*button) && control)
-+                request_page_selection(button);
++            if (menu->IsShownOnScreen() && show_menu(*menu) && control && page)
++                request_page_selection(page.get(), true);
 +        });
 +    });
 +}
@@ -24173,8 +24288,23 @@ index bc713225585292fe433fb078cd0dded128dca58e..296d2743a5acf5320925e7d10fe0930b
  void ButtonsListCtrl::RemovePage(size_t n)
  {
      if (n >= m_pageButtons.size())
+@@ -228,10 +272,14 @@ void ButtonsListCtrl::RemovePage(size_t n)
+         --m_selection;
+ 
+     Button* btn = m_pageButtons[n];
++    Button* menu = m_pageMenuButtons[n];
+     m_pageButtons.erase(m_pageButtons.begin() + n);
++    m_pageMenuButtons.erase(m_pageMenuButtons.begin() + n);
+     m_pageLabels.erase(m_pageLabels.begin() + n); // ORCA
+     m_pageIcons.erase(m_pageIcons.begin() + n);
+     m_buttons_sizer->Remove(n);
++    if (menu != nullptr)
++        menu->Destroy();
+ #if __WXOSX__
+     RemoveChild(btn);
+ #else
 diff --git a/src/slic3r/GUI/Notebook.hpp b/src/slic3r/GUI/Notebook.hpp
-index c301b06cfe3949ff8f62af37414d461d8ca1a807..83db5b8a015fa6fb49bced17ecab4986053fe4fe 100644
+index c301b06cfe3949ff8f62af37414d461d8ca1a807..e93c00a64d93c4f47c31beaf22db0ad8426e130c 100644
 --- a/src/slic3r/GUI/Notebook.hpp
 +++ b/src/slic3r/GUI/Notebook.hpp
 @@ -4,6 +4,7 @@
@@ -24185,23 +24315,37 @@ index c301b06cfe3949ff8f62af37414d461d8ca1a807..83db5b8a015fa6fb49bced17ecab4986
  #include <initializer_list>
  #include <string>
  #include <vector>
+@@ -25,7 +26,7 @@ class wxObject;
+ 
+ class Button;
+ 
+-// custom message the ButtonsListCtrl sends to its parent (Notebook) to notify a selection change:
++// The event id is the page index. GetInt() is true when the page menu made the selection.
+ wxDECLARE_EVENT(wxCUSTOMEVT_NOTEBOOK_SEL_CHANGED, wxCommandEvent);
+ 
+ class ButtonsListCtrl : public wxControl
 @@ -42,6 +43,7 @@ public:
      bool InsertPage(size_t n, const wxString &text, bool bSelect = false, const std::string &bmp_name = "", const wxBitmap &bmp = wxNullBitmap);
      void RemovePage(size_t n);
      bool SetPageImage(size_t n, const std::string& bmp_name) const;
-+    void SetPageMenu(size_t n, std::function<bool(wxWindow&)> show_menu);
++    void SetPageMenu(size_t n, const wxString& label, std::function<bool(wxWindow&)> show_menu);
      void SetPageText(size_t n, const wxString& strText);
      void SetCompact(size_t n, bool compact); // ORCA
      wxString GetPageText(size_t n) const;
-@@ -60,6 +62,8 @@ public:
+@@ -60,10 +62,13 @@ public:
      wxWindow* GetOverflowButton() const { return m_overflow_button; }
  
  private:
-+    void request_page_selection(Button* button);
++    void request_page_selection(Button* button, bool from_page_menu = false);
 +
      wxFlexGridSizer*                m_buttons_sizer;
      wxBoxSizer*                     m_sizer;
      // BBS: use Button
+     std::vector<Button*>            m_pageButtons;
++    std::vector<Button*>            m_pageMenuButtons;
+     int                             m_selection {-1};
+     int                             m_btn_margin;
+     int                             m_line_margin;
 diff --git a/src/slic3r/GUI/Plater.cpp b/src/slic3r/GUI/Plater.cpp
 index 0b67d1aa3e63ed5a853eca01f114ea0a068fa4cb..b7c3620324c0781f093ecbf1c8a13b3ab06694dc 100644
 --- a/src/slic3r/GUI/Plater.cpp

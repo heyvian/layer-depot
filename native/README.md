@@ -2,7 +2,7 @@
 
 The native preview builds OrcaSlicer v2.5.3 at commit `40c05129f566f3aef354ef4f9a6b3761fc678365` with the changes in `orca-layer-depot.patch`. The Windows x64 build uses Visual Studio's clang-cl, CMake 4.3.0 and Ninja 1.13.2.
 
-Run **Build the native Layer Depot preview** in GitHub Actions. A successful run produces the `Layer-Depot-Native-0.3.6-Windows-x64.zip` archive. Extract it and open **Layer Depot.exe** from the top-level folder. Prepare, Preview, Design and printing run in the Layer Depot window. The version folder includes the upstream license, the source patch and exact build provenance.
+Run **Build the native Layer Depot preview** in GitHub Actions. A successful run produces the `Layer-Depot-Native-0.3.7-Windows-x64.zip` archive. Extract it and open **Layer Depot.exe** from the top-level folder. Prepare, Preview, Design and printing run in the Layer Depot window. The version folder includes the upstream license, the source patch and exact build provenance.
 
 ## Stream a plate
 
@@ -14,7 +14,7 @@ Windows 10 and 11 use their included USB Serial Device driver for the MINI+. The
 
 ## Design beta
 
-1. Start a model project with a Prusa MINI-family FFF preset and one filament. Select **Plate 1** and use the stock 180 × 180 × 180 mm build volume with zero slicer Z offset. Open the **Prepare** dropdown and select **Design**.
+1. Start a model project with a Prusa MINI-family FFF preset and one filament. Select **Plate 1** and use the stock 180 × 180 × 180 mm build volume with zero slicer Z offset. Click the arrow next to **Prepare** and choose **Design**.
 2. Choose **Tilted tube** for a wall that starts flat and gradually transitions into layers that move in XY and Z together. Set the diameter, height, tilt direction, transition and wall count. To texture an imported mesh, place one printable instance of a watertight solid on the plate and choose **Placed model surface**. That source traces one closed exterior contour at each horizontal layer. It supports one solid part with no holes, separate islands, modifiers or infill.
 3. Add a PNG, JPEG or BMP in **Image mapping**. Brightness can displace the wall and vary extrusion independently. Repeats run around each contour and up the wall. **Skip dark pixels** can introduce short gaps above the first two layers, limited to 0.8 mm per gap and 5% of each contour. **Fuzzy skin** offers smooth noise, pebbles and ridges. **Weave** embosses plain, twill or basket patterns on the wall.
 4. Choose **Generate toolpaths**. Orca's **Preview** opens the generated G-code so you can inspect deposition and travel. Then choose **Export G-code** or **Stream to Printer**. After changing the settings, generate a fresh preview.
@@ -62,4 +62,4 @@ The launcher links its checked-in Windows icon resource. After changing `assets/
 
 The upstream compatibility workflow compiles the portable MINI serial and Design code against the latest stable Orca source. Its fixtures inspect generated XYZ and extrusion moves and validate that a textured tilted tube passes the serial streamer's G-code preflight.
 
-Select **Publish the tested native ZIP as a GitHub preview release** when dispatching the workflow to publish the verified archive as `native-v0.3.6` and make it the current GitHub download. The native launcher checks `native-v` releases, verifies the ZIP's GitHub SHA-256 digest, and stages the newer version directory. Use **Restart to update** in the app once it is ready, or open **Layer Depot.exe** again to start the staged version.
+Select **Publish the tested native ZIP as a GitHub preview release** when dispatching the workflow to publish the verified archive as `native-v0.3.7` and make it the current GitHub download. The native launcher checks `native-v` releases, verifies the ZIP's GitHub SHA-256 digest, and stages the newer version directory. Use **Restart to update** in the app once it is ready, or open **Layer Depot.exe** again to start the staged version.
