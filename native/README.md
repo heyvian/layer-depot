@@ -4,6 +4,14 @@ The native preview builds OrcaSlicer v2.5.3 at commit `40c05129f566f3aef354ef4f9
 
 Run **Build the native Layer Depot preview** in GitHub Actions. A successful run produces the `Layer-Depot-Native-0.3.7-Windows-x64.zip` archive. Extract it and open **Layer Depot.exe** from the top-level folder. Prepare, Preview, Design and printing run in the Layer Depot window. The version folder includes the upstream license, the source patch and exact build provenance.
 
+## Prusa MINI and MINI+ process presets
+
+The preset pack includes the 39 MINI and MINI+ processes from PrusaSlicer 2.9.8, adapted to OrcaSlicer process settings for 0.25, 0.4, 0.6 and 0.8 mm nozzles. Select **Prusa MINI** for standard firmware settings or **Prusa MINIIS** for Input Shaper.
+
+For Layer Depot 0.3.7, enable the matching printer and nozzle in the printer list, then open **File → Import → Import Configs** and select the preset ZIP directly. The matching **PrusaSlicer** entries appear in the **Process** list. [Download the preset ZIP](downloads/Layer-Depot-Prusa-MINI-Presets.zip)
+
+The settings are adapted from Prusa Research’s AGPL-3.0 PrusaSlicer preset bundle 2.4.14. [Source](https://github.com/prusa3d/PrusaSlicer/blob/9d6d12461f0ac466fa3f923a266a6ba818ef464a/resources/profiles/PrusaResearch.ini)
+
 ## Stream a plate
 
 1. Choose a Prusa MINI-family preset in Orca's printer settings and slice the current plate.
