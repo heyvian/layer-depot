@@ -13659,6 +13659,25 @@ index 0000000000000000000000000000000000000000..06183785cef73a1ddfc6f2a9fa5f4e99
 +		--button-bg-hover: #55453c;
 +	}
 +}
+diff --git a/src/OrcaSlicer_app_msvc.cpp b/src/OrcaSlicer_app_msvc.cpp
+index 14295b27c38870e6f4ed41b4e7433d2784845424..b8eddb0a7a9bc7d4ee3b366a80443b47a56886ef 100644
+--- a/src/OrcaSlicer_app_msvc.cpp
++++ b/src/OrcaSlicer_app_msvc.cpp
+@@ -283,9 +283,12 @@ int wmain(int argc, wchar_t **argv)
+         wcscpy(path_to_mesa, path_to_exe);
+         wcscat(path_to_mesa, L"mesa\\opengl32.dll");
+         printf("Loading MESA OpenGL library: %S\n", path_to_mesa);
+-        HINSTANCE hInstance_OpenGL = LoadLibraryExW(path_to_mesa, nullptr, 0);
++        // Mesa builds can have DLL dependencies next to opengl32.dll. Search
++        // that directory and the standard trusted DLL directories for imports.
++        HINSTANCE hInstance_OpenGL = LoadLibraryExW(path_to_mesa, nullptr,
++            LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
+         if (hInstance_OpenGL == nullptr) {
+-            printf("MESA OpenGL library was not loaded\n");
++            printf("MESA OpenGL library was not loaded, error=%lu\n", GetLastError());
+         } else
+             printf("MESA OpenGL library was loaded successfully\n");
+     }
 diff --git a/src/dev-utils/platform/msw/OrcaSlicer.rc.in b/src/dev-utils/platform/msw/OrcaSlicer.rc.in
 index 11df54b1b3d8780a83928de34d9b69a1ba50ae34..fd2e193c8e6fcdcb87975f731070450768f5c1ff 100644
 --- a/src/dev-utils/platform/msw/OrcaSlicer.rc.in
@@ -14012,7 +14031,7 @@ index 247e6a52a8389ca8471f6744076a7af1189a6a66..4a09e8949b9eeac185e0144555458e41
      void _render_ssao_pass(unsigned int width, unsigned int height);
      // scene_dirty is false only for a frame that its requester knows to be overlay-only.
 diff --git a/src/slic3r/GUI/GUI_App.cpp b/src/slic3r/GUI/GUI_App.cpp
-index 57abe285255de7af4197d1e6cab05eafc6b0ec0d..96210833fe5964321165ec09c74f2c4b13cce502 100644
+index 57abe285255de7af4197d1e6cab05eafc6b0ec0d..9b5c921985b8cacdd2f22583ad0b7dad2e805ff4 100644
 --- a/src/slic3r/GUI/GUI_App.cpp
 +++ b/src/slic3r/GUI/GUI_App.cpp
 @@ -6,6 +6,9 @@
@@ -14075,7 +14094,7 @@ index 57abe285255de7af4197d1e6cab05eafc6b0ec0d..96210833fe5964321165ec09c74f2c4b
          flush_logs();
 -        wxString errmsg = wxString::Format(_L("OrcaSlicer will terminate because of running out of memory. "
 -                                              "It may be a bug. It will be appreciated if you report the issue to our team."));
-+        wxString errmsg = wxString::Format(_L("%s ran out of memory and needs to close."), GetAppDisplayName());
++        wxString errmsg = wxString::Format(_L("%s ran out of memory and needs to close."), wxGetApp().GetAppDisplayName());
          wxMessageBox(errmsg + "\n\n" + wxString(ex.what()), _L("Fatal error"), wxOK | wxICON_ERROR);
  
          std::terminate();
@@ -14085,7 +14104,7 @@ index 57abe285255de7af4197d1e6cab05eafc6b0ec0d..96210833fe5964321165ec09c74f2c4b
          	flush_logs();
 -        wxString errmsg = _L("OrcaSlicer will terminate because of a localization error. "
 -                             "It will be appreciated if you report the specific scenario this issue happened.");
-+        wxString errmsg = wxString::Format(_L("%s needs to close because of a localization error."), GetAppDisplayName());
++        wxString errmsg = wxString::Format(_L("%s needs to close because of a localization error."), wxGetApp().GetAppDisplayName());
          wxMessageBox(errmsg + "\n\n" + wxString(ex.what()), _L("Critical error"), wxOK | wxICON_ERROR);
          std::terminate();
          //throw;
@@ -14093,7 +14112,7 @@ index 57abe285255de7af4197d1e6cab05eafc6b0ec0d..96210833fe5964321165ec09c74f2c4b
          BOOST_LOG_TRIVIAL(error) << boost::format("Uncaught exception: %1%") % ex.what();
          flush_logs();
 -        wxLogError(format_wxstr(_L("OrcaSlicer got an unhandled exception: %1%"), ex.what()));
-+        wxLogError(format_wxstr(_L("%1% got an unhandled exception: %2%"), GetAppDisplayName(), ex.what()));
++        wxLogError(format_wxstr(_L("%1% got an unhandled exception: %2%"), wxGetApp().GetAppDisplayName(), ex.what()));
          throw;
      }
  //#endif
@@ -23691,10 +23710,10 @@ index c301b06cfe3949ff8f62af37414d461d8ca1a807..83db5b8a015fa6fb49bced17ecab4986
      wxBoxSizer*                     m_sizer;
      // BBS: use Button
 diff --git a/src/slic3r/GUI/Plater.cpp b/src/slic3r/GUI/Plater.cpp
-index 0b67d1aa3e63ed5a853eca01f114ea0a068fa4cb..7eb99392c606bab4787c1d2923c9145b806b9300 100644
+index 0b67d1aa3e63ed5a853eca01f114ea0a068fa4cb..bf1825d8050e8816eac2c2ee5d2f7454eb3e39c1 100644
 --- a/src/slic3r/GUI/Plater.cpp
 +++ b/src/slic3r/GUI/Plater.cpp
-@@ -291,6 +291,17 @@
+@@ -291,6 +291,18 @@
  
  #include "PhysicalPrinterDialog.hpp"
  #include "PrintHostDialogs.hpp"
@@ -23703,6 +23722,7 @@ index 0b67d1aa3e63ed5a853eca01f114ea0a068fa4cb..7eb99392c606bab4787c1d2923c9145b
 +#include "LayerDepotDesignPanel.hpp"
 +#include <wx/filename.h>
 +#ifdef _WIN32
++#include "LayerDepotLiveDrawController.hpp"
 +#include "LayerDepotLiveDrawDialog.hpp"
 +#include "LayerDepotLiveDrawImport.hpp"
 +#include "LayerDepotMiniSerial.hpp"
@@ -23712,7 +23732,7 @@ index 0b67d1aa3e63ed5a853eca01f114ea0a068fa4cb..7eb99392c606bab4787c1d2923c9145b
  #include "PlateSettingsDialog.hpp"
  #include "DailyTips.hpp"
  #include "CreatePresetsDialog.hpp"
-@@ -7183,6 +7194,22 @@ enum ExportingStatus{
+@@ -7183,6 +7195,22 @@ enum ExportingStatus{
  };
  
  // Plater / private
@@ -23735,7 +23755,7 @@ index 0b67d1aa3e63ed5a853eca01f114ea0a068fa4cb..7eb99392c606bab4787c1d2923c9145b
  struct Plater::priv
  {
      // PIMPL back pointer ("Q-Pointer")
-@@ -7241,6 +7268,12 @@ struct Plater::priv
+@@ -7241,6 +7269,12 @@ struct Plater::priv
      bool m_ignore_event{false};
      bool m_slice_all{false};
      bool m_is_slicing {false};
@@ -23748,7 +23768,7 @@ index 0b67d1aa3e63ed5a853eca01f114ea0a068fa4cb..7eb99392c606bab4787c1d2923c9145b
      // Missing-plugin set signatures (sorted full refs joined by '\n'), one per notification. They
      // gate plugin-load re-validation and avoid needlessly recreating the notification when the set
      // is unchanged. Whether missing plugins block slicing is derived directly from PluginResolver
-@@ -7864,6 +7897,12 @@ Plater::priv::priv(Plater *q, MainFrame *main_frame)
+@@ -7864,6 +7898,12 @@ Plater::priv::priv(Plater *q, MainFrame *main_frame)
          "extruder_colour", "filament_colour", "filament_type", "filament_is_support", "material_colour", "printable_height", "extruder_printable_height", "printer_model", "printer_technology",
          // These values are necessary to construct SlicingParameters by the Canvas3D variable layer height editor.
          "layer_height", "initial_layer_print_height", "min_layer_height", "max_layer_height",
@@ -23761,7 +23781,7 @@ index 0b67d1aa3e63ed5a853eca01f114ea0a068fa4cb..7eb99392c606bab4787c1d2923c9145b
          "wall_loops", "outer_wall_filament_id", "inner_wall_filament_id", "sparse_infill_density", "sparse_infill_filament_id", "top_shell_layers",
          "enable_support", "support_filament", "support_interface_filament",
          "support_top_z_distance", "support_bottom_z_distance", "raft_layers",
-@@ -10671,6 +10710,7 @@ void Plater::priv::selection_changed()
+@@ -10671,6 +10711,7 @@ void Plater::priv::selection_changed()
  
  void Plater::priv::object_list_changed()
  {
@@ -23769,7 +23789,7 @@ index 0b67d1aa3e63ed5a853eca01f114ea0a068fa4cb..7eb99392c606bab4787c1d2923c9145b
      const bool export_in_progress = this->background_process.is_export_scheduled(); // || ! send_gcode_file.empty());
      // XXX: is this right?
      //const bool model_fits = view3D->get_canvas3d()->check_volumes_outside_state() == ModelInstancePVS_Inside;
-@@ -10823,6 +10863,7 @@ void Plater::priv::delete_all_objects_from_model()
+@@ -10823,6 +10864,7 @@ void Plater::priv::delete_all_objects_from_model()
  
  void Plater::priv::reset(bool apply_presets_change, bool reload_presets)
  {
@@ -23777,7 +23797,7 @@ index 0b67d1aa3e63ed5a853eca01f114ea0a068fa4cb..7eb99392c606bab4787c1d2923c9145b
      // TakeSnapshot below and load_current_presets() further down each re-evaluate the
      // aggregate dirty flag against a baseline that hasn't been reset yet, so they can toggle
      // is_dirty() back and forth several times before it settles; coalesce those into one event.
-@@ -11133,7 +11174,7 @@ void Plater::priv::schedule_auto_reslice_if_needed()
+@@ -11133,7 +11175,7 @@ void Plater::priv::schedule_auto_reslice_if_needed()
      if (cfg == nullptr || !cfg->get_bool("auto_slice_after_change"))
          return;
  
@@ -23786,7 +23806,7 @@ index 0b67d1aa3e63ed5a853eca01f114ea0a068fa4cb..7eb99392c606bab4787c1d2923c9145b
          return;
  
      if (model.objects.empty())
-@@ -11174,7 +11215,7 @@ void Plater::priv::trigger_auto_reslice_now()
+@@ -11174,7 +11216,7 @@ void Plater::priv::trigger_auto_reslice_now()
      if (cfg == nullptr || !cfg->get_bool("auto_slice_after_change"))
          return;
  
@@ -23795,7 +23815,7 @@ index 0b67d1aa3e63ed5a853eca01f114ea0a068fa4cb..7eb99392c606bab4787c1d2923c9145b
          return;
  
      if (this->model.objects.empty())
-@@ -12575,6 +12616,12 @@ void Plater::priv::set_current_panel(wxPanel* panel, bool no_slice)
+@@ -12575,6 +12617,12 @@ void Plater::priv::set_current_panel(wxPanel* panel, bool no_slice)
  
      //BBS: add slice logic when switch to preview page
      auto do_reslice = [this, no_slice]() {
@@ -23808,7 +23828,7 @@ index 0b67d1aa3e63ed5a853eca01f114ea0a068fa4cb..7eb99392c606bab4787c1d2923c9145b
              // see: Plater::priv::object_list_changed()
              // FIXME: it may be better to have a single function making this check and let it be called wherever needed
              bool export_in_progress = this->background_process.is_export_scheduled();
-@@ -12651,10 +12698,10 @@ void Plater::priv::set_current_panel(wxPanel* panel, bool no_slice)
+@@ -12651,10 +12699,10 @@ void Plater::priv::set_current_panel(wxPanel* panel, bool no_slice)
  
      // Add sidebar and toolbar collapse logic
      if (panel == view3D || panel == preview) {
@@ -23821,7 +23841,7 @@ index 0b67d1aa3e63ed5a853eca01f114ea0a068fa4cb..7eb99392c606bab4787c1d2923c9145b
              preview->get_canvas3d()->enable_select_plate_toolbar(false);
          } else if (q->using_exported_file() && (q->m_valid_plates_count <= 1)) {
              preview->get_canvas3d()->enable_select_plate_toolbar(false);
-@@ -14028,6 +14075,8 @@ void Plater::priv::on_action_export_to_sdcard_all(SimpleEvent&)
+@@ -14028,6 +14076,8 @@ void Plater::priv::on_action_export_to_sdcard_all(SimpleEvent&)
  //BBS: add plate select logic
  void Plater::priv::on_plate_selected(SimpleEvent&)
  {
@@ -23830,7 +23850,7 @@ index 0b67d1aa3e63ed5a853eca01f114ea0a068fa4cb..7eb99392c606bab4787c1d2923c9145b
      BOOST_LOG_TRIVIAL(debug) << __FUNCTION__ << ":received plate selected event\n" ;
      sidebar->obj_list()->on_plate_selected(partplate_list.get_curr_plate_index());
  }
-@@ -14455,9 +14504,15 @@ void Plater::priv::set_project_name(const wxString& project_name)
+@@ -14455,9 +14505,15 @@ void Plater::priv::set_project_name(const wxString& project_name)
      if (!m_project_name.IsEmpty())
          wxGetApp().mainframe->update_title_colour_after_set_title();
  #else
@@ -23847,7 +23867,7 @@ index 0b67d1aa3e63ed5a853eca01f114ea0a068fa4cb..7eb99392c606bab4787c1d2923c9145b
  }
  
  void Plater::priv::update_title_dirty_status()
-@@ -14475,8 +14530,13 @@ void Plater::priv::update_title_dirty_status()
+@@ -14475,8 +14531,13 @@ void Plater::priv::update_title_dirty_status()
      wxGetApp().mainframe->SetTitle(title);
      wxGetApp().mainframe->update_title_colour_after_set_title();
  #else
@@ -23862,7 +23882,7 @@ index 0b67d1aa3e63ed5a853eca01f114ea0a068fa4cb..7eb99392c606bab4787c1d2923c9145b
  #endif    
  }
  
-@@ -18355,6 +18415,364 @@ void Plater::reload_print()
+@@ -18355,6 +18416,364 @@ void Plater::reload_print()
      p->preview->reload_print();
  }
  
@@ -24227,7 +24247,7 @@ index 0b67d1aa3e63ed5a853eca01f114ea0a068fa4cb..7eb99392c606bab4787c1d2923c9145b
  void Plater::refresh_belt_view()
  {
      p->preview->refresh_belt_view();
-@@ -19617,6 +20035,79 @@ void Plater::send_to_printer(bool isall)
+@@ -19617,6 +20036,79 @@ void Plater::send_to_printer(bool isall)
      p->on_action_send_to_printer(isall);
  }
  
@@ -24307,7 +24327,7 @@ index 0b67d1aa3e63ed5a853eca01f114ea0a068fa4cb..7eb99392c606bab4787c1d2923c9145b
  //BBS export gcode 3mf to file
  void Plater::export_gcode_3mf(bool export_all)
  {
-@@ -20829,6 +21320,8 @@ bool Plater::is_multi_extruder_ams_empty()
+@@ -20829,6 +21321,8 @@ bool Plater::is_multi_extruder_ams_empty()
  //BBS: add multiple plate reslice logic
  void Plater::reslice()
  {
@@ -24316,7 +24336,7 @@ index 0b67d1aa3e63ed5a853eca01f114ea0a068fa4cb..7eb99392c606bab4787c1d2923c9145b
      BOOST_LOG_TRIVIAL(info) << __FUNCTION__ << boost::format(", Line %1%: enter, process_completed_with_error=%2%")%__LINE__ %p->process_completed_with_error;
      // There is "invalid data" button instead "slice now"
      if (p->process_completed_with_error == p->partplate_list.get_curr_plate_index())
-@@ -21596,6 +22089,8 @@ void Plater::on_config_change(const DynamicPrintConfig &config)
+@@ -21596,6 +22090,8 @@ void Plater::on_config_change(const DynamicPrintConfig &config)
      bool imex_changed = false;
      //bool print_sequence_changed = false;
      t_config_option_keys diff_keys = p->config->diff(config);
@@ -24325,7 +24345,7 @@ index 0b67d1aa3e63ed5a853eca01f114ea0a068fa4cb..7eb99392c606bab4787c1d2923c9145b
  
      size_t old_nozzle_size = 1, new_nozzle_size = 1;
      auto * opt_old = p->config->option<ConfigOptionFloats>("nozzle_diameter");
-@@ -22357,6 +22852,8 @@ void Plater::changed_objects(const std::vector<size_t>& object_idxs)
+@@ -22357,6 +22853,8 @@ void Plater::changed_objects(const std::vector<size_t>& object_idxs)
      if (object_idxs.empty())
          return;
  
@@ -24334,7 +24354,7 @@ index 0b67d1aa3e63ed5a853eca01f114ea0a068fa4cb..7eb99392c606bab4787c1d2923c9145b
      p->partplate_list.invalidate_exclusion_volume_previews();
  
      for (size_t obj_idx : object_idxs) {
-@@ -23238,6 +23735,7 @@ void Plater::open_platesettings_dialog(wxCommandEvent& evt) {
+@@ -23238,6 +23736,7 @@ void Plater::open_platesettings_dialog(wxCommandEvent& evt) {
          auto bt_sel = dlg.get_bed_type_choice();
          if (old_bed_type != bt_sel) {
              curr_plate->set_bed_type(bt_sel);

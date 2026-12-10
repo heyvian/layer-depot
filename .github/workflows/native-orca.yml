@@ -25,6 +25,8 @@ env:
   ORCA_COMMIT: 40c05129f566f3aef354ef4f9a6b3761fc678365
   ORCA_CMAKE: '4.3.0'
   ORCA_NINJA: '1.13.2'
+  MESA_VERSION: '26.3.1'
+  MESA_SHA256: '64e84cf13d67dd354640bf443ed0445e6a83afd06a5729f0750b3744d633b3f1'
   ORCA_SMOKE_PROFILE: '.orca-native-src/resources/profiles/Prusa/machine/Prusa MINI 0.4 nozzle.json'
 
 jobs:
@@ -153,6 +155,24 @@ jobs:
         working-directory: .orca-native-src
         shell: cmd
         run: scripts\build_preset_cache.bat build "build\OrcaSlicer\resources\profiles"
+      - name: Bundle the Windows software OpenGL fallback
+        if: ${{ !inputs.dependencies_only }}
+        shell: pwsh
+        run: |
+          $name = "mesa3d-$env:MESA_VERSION-release-msvc.7z"
+          $archive = Join-Path $env:RUNNER_TEMP $name
+          $uri = "https://github.com/pal1000/mesa-dist-win/releases/download/$env:MESA_VERSION/$name"
+          Invoke-WebRequest -Uri $uri -OutFile $archive
+          if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:MESA_SHA256) {
+            throw "The software OpenGL archive failed its SHA-256 check."
+          }
+          $renderer = Join-Path (Resolve-Path ".orca-native-src/build/OrcaSlicer").Path "mesa"
+          & "C:/Program Files/7-Zip/7z.exe" e -y "-o$renderer" $archive "x64/opengl32.dll" "x64/libgallium_wgl.dll"
+          if ($LASTEXITCODE -ne 0) { throw "Could not extract the software OpenGL fallback." }
+          foreach ($file in @("opengl32.dll", "libgallium_wgl.dll")) {
+            if (!(Test-Path -LiteralPath (Join-Path $renderer $file) -PathType Leaf)) { throw "Missing Mesa runtime $file." }
+          }
+          Copy-Item -Path "native/mesa/*" -Destination $renderer -Recurse
       - name: Verify the installed native Windows executable
         if: ${{ !inputs.dependencies_only }}
         shell: pwsh
@@ -167,8 +187,9 @@ jobs:
               $process.Kill($true)
               throw "The installed OrcaSlicer CLI did not start within 60 seconds."
             }
-            if ($process.ExitCode -ne 0 -or !(Select-String -LiteralPath $stdout -SimpleMatch "--slice" -Quiet)) {
-              throw "The installed OrcaSlicer CLI did not return its slicing help."
+            # The native CLI attaches to the parent console when it prints help.
+            if ($process.ExitCode -ne 0) {
+              throw ('The native CLI help command exited with code 0x{0:X8}.' -f $process.ExitCode)
             }
           } finally {
             Get-Content $stdout, $stderr -ErrorAction SilentlyContinue | Select-Object -Last 25
@@ -265,6 +286,11 @@ jobs:
           if (!(Test-Path -LiteralPath (Join-Path $install "resources") -PathType Container)) {
             throw "The native ZIP is missing the OrcaSlicer resources."
           }
+          foreach ($file in @("opengl32.dll", "libgallium_wgl.dll", "SOURCE.md")) {
+            if (!(Test-Path -LiteralPath (Join-Path $install "mesa/$file") -PathType Leaf)) {
+              throw "The native ZIP is missing the software OpenGL file mesa/$file."
+            }
+          }
           $hash = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
           "version=$version" >> $env:GITHUB_OUTPUT
           "archive_name=$archiveName" >> $env:GITHUB_OUTPUT
@@ -350,9 +376,11 @@ jobs:
           - Open **Design → Live Draw** to practice or draw directly on an armed MINI+ over COM. Use a mouse or tablet and keyboard jogs in plan or elevation.
           - Import geometry in Live Draw or use a model already placed on the build plate. The print-head ghost follows your drawing target. Load a nozzle-aligned head model for the selected printer preset.
           - Layer Depot stages updates in the background and offers **Restart to update** when ready.
+
+          This preview passed automated Windows startup and updater checks. USB and Android printing still need verification on a physical MINI+.
           EOF
-            gh release create "$tag" --verify-tag --draft --prerelease --latest=false --title "Layer Depot Native $NATIVE_VERSION Preview" \
+            gh release create "$tag" --verify-tag --draft --latest=false --title "Layer Depot $NATIVE_VERSION Windows Preview" \
               --notes-file "$notes" --repo "$GITHUB_REPOSITORY"
           fi
           gh release upload "$tag" "$archive" --clobber --repo "$GITHUB_REPOSITORY"
-          gh release edit "$tag" --draft=false --prerelease --latest=false --repo "$GITHUB_REPOSITORY"
+          gh release edit "$tag" --draft=false --prerelease=false --latest --repo "$GITHUB_REPOSITORY"
