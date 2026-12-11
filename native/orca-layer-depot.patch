@@ -20911,10 +20911,10 @@ index 0000000000000000000000000000000000000000..e99d354ebb94fc691f0c50cf0def28a2
 +} // namespace Slic3r::GUI::LayerDepotDesign
 diff --git a/src/slic3r/GUI/LayerDepotDesignGcode.cpp b/src/slic3r/GUI/LayerDepotDesignGcode.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..a6098bb663e87177bd357fd8d07c4e10c93c9cc5
+index 0000000000000000000000000000000000000000..1557a8c395f6780e2c9a5eaa7b2e6548a3d2806b
 --- /dev/null
 +++ b/src/slic3r/GUI/LayerDepotDesignGcode.cpp
-@@ -0,0 +1,509 @@
+@@ -0,0 +1,510 @@
 +#include "LayerDepotDesignGcode.hpp"
 +
 +#ifdef SLIC3R_CURRENTLY_COMPILING_GUI_MODULE
@@ -21219,6 +21219,7 @@ index 0000000000000000000000000000000000000000..a6098bb663e87177bd357fd8d07c4e10
 +        const double lift = std::min(z_max, m_position->at(2) + m_settings.lift);
 +        travel({m_position->at(0), m_position->at(1), lift}, m_paths.size() - 1);
 +        m_out << "M400\nM104 S0\nM140 S0\nM107\nM84\n";
++        m_out << "; estimated printing time (normal mode) = " << static_cast<long long>(std::ceil(m_result.estimated_motion_seconds)) << "s\n";
 +        viewer_config();
 +        m_result.gcode = std::move(m_out).str();
 +        m_result.warnings.emplace_back(_u8L("Clearance checks cover generated deposits and an approximate stock MINI+ toolhead. Inspect the preview and verify the physical build area before printing."));
@@ -26396,10 +26397,10 @@ index 0000000000000000000000000000000000000000..cca714ed608da7fb644539eb5fe8bd22
 +} // namespace Slic3r::GUI::LayerDepotLiveDraw
 diff --git a/src/slic3r/GUI/LayerDepotMiniSerial.cpp b/src/slic3r/GUI/LayerDepotMiniSerial.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..06caf973036769fb2f8fa6dd137548855cef7bc0
+index 0000000000000000000000000000000000000000..23d8ab7736527341b8e1cb80e669f6ff0298106d
 --- /dev/null
 +++ b/src/slic3r/GUI/LayerDepotMiniSerial.cpp
-@@ -0,0 +1,1439 @@
+@@ -0,0 +1,1489 @@
 +#include "LayerDepotMiniSerial.hpp"
 +
 +#ifdef SLIC3R_CURRENTLY_COMPILING_GUI_MODULE
@@ -26488,6 +26489,29 @@ index 0000000000000000000000000000000000000000..06caf973036769fb2f8fa6dd13754885
 +    return number;
 +}
 +
++std::optional<std::chrono::seconds> parse_print_time(std::string_view text)
++{
++    constexpr std::string_view units = "smhd";
++    constexpr std::array<unsigned, units.size()> seconds_per_unit{1, 60, 3600, 86400};
++    constexpr auto limit = static_cast<unsigned long long>(std::chrono::seconds::max().count());
++    unsigned long long seconds = 0;
++    std::size_t previous_unit = units.size();
++    while (!text.empty()) {
++        const auto separator = text.find_first_of(" \t");
++        const auto part = text.substr(0, separator);
++        if (part.size() < 2) return {};
++        const auto unit = units.find(part.back());
++        if (unit >= previous_unit) return {};
++        const auto value = parse_number(part.substr(0, part.size() - 1));
++        if (!value || *value > (limit - seconds) / seconds_per_unit[unit]) return {};
++        seconds += *value * static_cast<unsigned long long>(seconds_per_unit[unit]);
++        previous_unit = unit;
++        text = separator == std::string_view::npos ? std::string_view{} : trim(text.substr(separator));
++    }
++    if (seconds == 0) return {};
++    return std::chrono::seconds(seconds);
++}
++
 +std::string formatted(std::string message, std::string_view detail)
 +{
 +    if (const auto position = message.find("%1%"); position != std::string::npos)
@@ -26535,6 +26559,9 @@ index 0000000000000000000000000000000000000000..06caf973036769fb2f8fa6dd13754885
 +public:
 +    explicit GcodeReader(std::istream &input) : m_input(input) {}
 +
++    std::size_t layer() const { return m_layer; }
++    std::optional<std::chrono::seconds> estimated_time() const { return m_estimated_time; }
++
 +    std::optional<Frame> next()
 +    {
 +        for (;;) {
@@ -26550,12 +26577,28 @@ index 0000000000000000000000000000000000000000..06caf973036769fb2f8fa6dd13754885
 +            m_offset = end == std::string::npos || end + 1 == m_raw.size() ? std::string::npos : end + 1;
 +            ++m_line;
 +            if (m_line == 1 && starts_with(raw, "\xef\xbb\xbf")) raw.remove_prefix(3);
++            raw = trim(raw);
++            if (starts_with(raw, ";")) {
++                read_metadata(trim(raw.substr(1)));
++                continue;
++            }
 +            auto command = clean_command(trim(raw.substr(0, raw.find(';'))));
-+            if (!command.empty()) return make_frame(std::move(command), ++m_number, m_line);
++            if (!command.empty()) {
++                if (std::exchange(m_layer_pending, false)) ++m_layer;
++                return make_frame(std::move(command), ++m_number, m_line);
++            }
 +        }
 +    }
 +
 +private:
++    void read_metadata(std::string_view comment)
++    {
++        if (comment == "CHANGE_LAYER" || comment == "LAYER_CHANGE") m_layer_pending = true;
++        constexpr std::string_view estimate = "estimated printing time (normal mode) =";
++        if (!m_estimated_time && starts_with(comment, estimate))
++            m_estimated_time = parse_print_time(trim(comment.substr(estimate.size())));
++    }
++
 +    std::runtime_error bad_line(std::string message) const { return std::runtime_error(formatted(std::move(message), std::to_string(m_line))); }
 +
 +    std::string clean_command(std::string_view raw) const
@@ -26610,6 +26653,9 @@ index 0000000000000000000000000000000000000000..06caf973036769fb2f8fa6dd13754885
 +    std::size_t m_offset = std::string::npos;
 +    std::size_t m_line = 0;
 +    std::size_t m_number = 0;
++    std::size_t m_layer = 0;
++    bool m_layer_pending = false;
++    std::optional<std::chrono::seconds> m_estimated_time;
 +};
 +
 +std::ifstream open_gcode(const std::filesystem::path &path)
@@ -26620,7 +26666,7 @@ index 0000000000000000000000000000000000000000..06caf973036769fb2f8fa6dd13754885
 +}
 +
 +struct GcodeInfo {
-+    std::size_t count = 0;
++    PrintProgress progress;
 +    bool input_shaper = false;
 +};
 +
@@ -26630,10 +26676,12 @@ index 0000000000000000000000000000000000000000..06caf973036769fb2f8fa6dd13754885
 +    GcodeInfo result;
 +    while (const auto frame = reader.next()) {
 +        if (closed && closed->load()) throw std::runtime_error(_u8L("The USB connection was closed."));
-+        result.count = frame->number;
++        result.progress.commands = frame->number;
 +        result.input_shaper |= frame->input_shaper;
 +    }
-+    if (result.count == 0) throw std::runtime_error(_u8L("The file has no G-code commands to send."));
++    if (result.progress.commands == 0) throw std::runtime_error(_u8L("The file has no G-code commands to send."));
++    result.progress.layers = reader.layer();
++    result.progress.estimated_time = reader.estimated_time();
 +    return result;
 +}
 +
@@ -26914,13 +26962,16 @@ index 0000000000000000000000000000000000000000..06caf973036769fb2f8fa6dd13754885
 +        try {
 +            const auto reset = make_frame("M110 N0", 0, 0);
 +            exchange(reset.wire, reset.number, command_timeout, Reply::ordinary, stop_requested);
-+            progress(0, job.count);
++            auto status = job.progress;
++            progress(status);
 +            GcodeReader reader(input);
 +            std::size_t next_number = 1;
 +            while (const auto frame = reader.next()) {
 +                send_numbered(*frame, {}, Reply::numbered, stop_requested);
 +                next_number = frame->number + 1;
-+                progress(frame->number, job.count);
++                status.acknowledged = frame->number;
++                status.layer = reader.layer();
++                progress(status);
 +            }
 +            send_numbered(make_frame("M400", next_number, 0), {}, Reply::numbered, stop_requested);
 +            check_open();
@@ -27388,9 +27439,9 @@ index 0000000000000000000000000000000000000000..06caf973036769fb2f8fa6dd13754885
 +        if (m_closed) throw std::runtime_error(_u8L("The USB connection was closed."));
 +    }
 +
-+    void progress(std::size_t acknowledged, std::size_t total) const
++    void progress(const PrintProgress &value) const
 +    {
-+        if (m_callbacks.progress) m_callbacks.progress(acknowledged, total);
++        if (m_callbacks.progress) m_callbacks.progress(value);
 +    }
 +
 +    void log(bool incoming, const std::string &line) const
@@ -27597,7 +27648,7 @@ index 0000000000000000000000000000000000000000..06caf973036769fb2f8fa6dd13754885
 +std::size_t Session::validate(const std::filesystem::path &path)
 +{
 +    auto input = open_gcode(path);
-+    return inspect_gcode(input).count;
++    return inspect_gcode(input).progress.commands;
 +}
 +
 +std::string Session::identify() { return m_impl->identify(); }
@@ -27841,10 +27892,10 @@ index 0000000000000000000000000000000000000000..06caf973036769fb2f8fa6dd13754885
 +} // namespace Slic3r::GUI::LayerDepotMini
 diff --git a/src/slic3r/GUI/LayerDepotMiniSerial.hpp b/src/slic3r/GUI/LayerDepotMiniSerial.hpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..c3cb7330468bd54740c8467c2e573b9120e4e3f2
+index 0000000000000000000000000000000000000000..91c76e030d187b8e2955b2c9b64775ed4e15ee19
 --- /dev/null
 +++ b/src/slic3r/GUI/LayerDepotMiniSerial.hpp
-@@ -0,0 +1,125 @@
+@@ -0,0 +1,133 @@
 +#pragma once
 +
 +#include <atomic>
@@ -27882,8 +27933,16 @@ index 0000000000000000000000000000000000000000..c3cb7330468bd54740c8467c2e573b91
 +UsbStatus probe_mini_usb(const std::vector<Port> &ports);
 +std::unique_ptr<Transport> open_port(const std::string &name);
 +
++struct PrintProgress {
++    std::size_t acknowledged = 0;
++    std::size_t commands = 0;
++    std::size_t layer = 0;
++    std::size_t layers = 0;
++    std::optional<std::chrono::seconds> estimated_time;
++};
++
 +struct Callbacks {
-+    std::function<void(std::size_t acknowledged, std::size_t total)> progress;
++    std::function<void(const PrintProgress &)> progress;
 +    std::function<void(bool paused)> paused;
 +    std::function<void(bool incoming, const std::string &line)> log;
 +};
@@ -27972,16 +28031,19 @@ index 0000000000000000000000000000000000000000..c3cb7330468bd54740c8467c2e573b91
 +} // namespace Slic3r::GUI::LayerDepotMini
 diff --git a/src/slic3r/GUI/LayerDepotStreamDialog.cpp b/src/slic3r/GUI/LayerDepotStreamDialog.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..9676b1f3b33a99c199873a33a1365193496398a6
+index 0000000000000000000000000000000000000000..8c3d271261085403b51fdedd87988249d0fc3227
 --- /dev/null
 +++ b/src/slic3r/GUI/LayerDepotStreamDialog.cpp
-@@ -0,0 +1,607 @@
+@@ -0,0 +1,736 @@
 +#include "LayerDepotStreamDialog.hpp"
 +
 +#include "GUI.hpp"
++#include "GUI_App.hpp"
 +#include "I18N.hpp"
 +#include "LayerDepotBuddyDialog.hpp"
 +#include "LayerDepotMiniSerial.hpp"
++#include "Widgets/Button.hpp"
++#include "Widgets/StateColor.hpp"
 +
 +#include <algorithm>
 +#include <atomic>
@@ -28004,6 +28066,7 @@ index 0000000000000000000000000000000000000000..9676b1f3b33a99c199873a33a1365193
 +#include <wx/filename.h>
 +#include <wx/font.h>
 +#include <wx/gauge.h>
++#include <wx/panel.h>
 +#include <wx/sizer.h>
 +#include <wx/stattext.h>
 +#include <wx/string.h>
@@ -28014,12 +28077,27 @@ index 0000000000000000000000000000000000000000..9676b1f3b33a99c199873a33a1365193
 +namespace {
 +
 +namespace Mini = LayerDepotMini;
++using Clock = std::chrono::steady_clock;
 +
 +struct PrinterProgress {
-+    std::atomic<std::size_t> sent{0};
-+    std::atomic<std::size_t> total{0};
++    void update(const Mini::PrintProgress &value)
++    {
++        std::lock_guard lock(m_mutex);
++        m_progress = value;
++    }
++
++    Mini::PrintProgress snapshot() const
++    {
++        std::lock_guard lock(m_mutex);
++        return m_progress;
++    }
++
 +    std::atomic<bool> paused{false};
 +    std::atomic<bool> stop_requested{false};
++
++private:
++    mutable std::mutex m_mutex;
++    Mini::PrintProgress m_progress;
 +};
 +
 +struct StreamOperationResult {
@@ -28118,49 +28196,100 @@ index 0000000000000000000000000000000000000000..9676b1f3b33a99c199873a33a1365193
 +        : m_dialog(dialog), m_snapshot(gcode_path),
 +          m_job_name(job_name.IsEmpty() ? wxString("print.gcode") : job_name), m_timer(this)
 +    {
-+        const int margin = m_dialog.FromDIP(16);
++        const int margin = m_dialog.FromDIP(20);
 +        const int gap = m_dialog.FromDIP(8);
++        auto *outer = new wxBoxSizer(wxVERTICAL);
 +        auto *layout = new wxBoxSizer(wxVERTICAL);
-+        auto *job = new wxStaticText(&m_dialog, wxID_ANY, job_name.IsEmpty() ? _L("Sliced plate") : job_name,
++        auto *header = new wxBoxSizer(wxHORIZONTAL);
++        auto *job = new wxStaticText(&m_dialog, wxID_ANY, wxEmptyString,
 +                                     wxDefaultPosition, wxDefaultSize, wxST_ELLIPSIZE_END | wxST_NO_AUTORESIZE);
-+        job->SetFont(job->GetFont().Bold());
-+        job->SetMinSize(wxSize(m_dialog.FromDIP(490), -1));
-+        layout->Add(job, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, margin);
++        job->SetFont(job->GetFont().Bold().Scaled(1.35f));
++        job->SetLabelText(job_name.IsEmpty() ? _L("Sliced plate") : job_name);
++        job->SetToolTip(job->GetLabelText());
++        job->SetMinSize(wxSize(m_dialog.FromDIP(390), job->GetBestSize().GetHeight()));
++        header->Add(job, 1, wxALIGN_CENTER_VERTICAL | wxRIGHT, gap);
++        m_buddy = new wxButton(&m_dialog, wxID_ANY, _L("Android Buddy…"));
++        header->Add(m_buddy, 0, wxALIGN_CENTER_VERTICAL);
++        layout->Add(header, 0, wxEXPAND | wxBOTTOM, margin);
++
++        auto *connection_heading = new wxBoxSizer(wxHORIZONTAL);
++        auto *printer = new wxStaticText(&m_dialog, wxID_ANY, _L("Printer connection"));
++        printer->SetFont(printer->GetFont().Bold());
++        connection_heading->Add(printer, 1, wxALIGN_CENTER_VERTICAL | wxRIGHT, gap);
++        m_link_status = new wxStaticText(&m_dialog, wxID_ANY, _L("Disconnected"));
++        connection_heading->Add(m_link_status, 0, wxALIGN_CENTER_VERTICAL);
++        layout->Add(connection_heading, 0, wxEXPAND | wxBOTTOM, gap);
 +
 +        auto *connection = new wxBoxSizer(wxHORIZONTAL);
-+        connection->Add(new wxStaticText(&m_dialog, wxID_ANY, _L("USB port")), 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, gap);
-+        m_ports_control = new wxChoice(&m_dialog, wxID_ANY);
++        m_ports_control = new wxChoice(&m_dialog, wxID_ANY, wxDefaultPosition, wxDefaultSize);
++        m_ports_control->SetName(_L("USB serial port"));
++        m_ports_control->SetToolTip(_L("Select the COM port connected to the printer."));
 +        m_reload = new wxButton(&m_dialog, wxID_ANY, _L("Refresh"));
 +        m_connect = new wxButton(&m_dialog, wxID_ANY, _L("Connect"));
 +        connection->Add(m_ports_control, 1, wxALIGN_CENTER_VERTICAL | wxRIGHT, gap);
 +        connection->Add(m_reload, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, gap);
 +        connection->Add(m_connect, 0, wxALIGN_CENTER_VERTICAL);
-+        layout->Add(connection, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, margin);
++        layout->Add(connection, 0, wxEXPAND | wxBOTTOM, margin);
 +
-+        m_progress = new wxGauge(&m_dialog, wxID_ANY, 100);
-+        layout->Add(m_progress, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, margin);
++        m_progress_panel = new wxPanel(&m_dialog);
++        m_progress_panel->SetBackgroundColour(StateColor::darkModeColorFor(wxColour("#F8F8F8")));
++        auto *progress_layout = new wxBoxSizer(wxVERTICAL);
++        auto *progress_heading = new wxBoxSizer(wxHORIZONTAL);
++        auto *progress_label = new wxStaticText(m_progress_panel, wxID_ANY, _L("Print progress"));
++        progress_label->SetFont(progress_label->GetFont().Bold());
++        progress_heading->Add(progress_label, 1, wxALIGN_CENTER_VERTICAL | wxRIGHT, gap);
++        m_percent = new wxStaticText(m_progress_panel, wxID_ANY, wxEmptyString);
++        m_percent->SetFont(m_percent->GetFont().Bold().Scaled(1.45f));
++        m_percent->SetToolTip(_L("Percentage of G-code commands acknowledged by the printer."));
++        progress_heading->Add(m_percent, 0, wxALIGN_CENTER_VERTICAL);
++        progress_layout->Add(progress_heading, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, margin);
++
++        m_progress = new wxGauge(m_progress_panel, wxID_ANY, 100, wxDefaultPosition, m_dialog.FromDIP(wxSize(-1, 12)));
++        progress_layout->Add(m_progress, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, margin);
++
++        auto *metrics = new wxBoxSizer(wxHORIZONTAL);
++        auto add_metric = [&](const wxString &caption, const wxString &hint) {
++            auto *column = new wxBoxSizer(wxVERTICAL);
++            auto *value = new wxStaticText(m_progress_panel, wxID_ANY, wxEmptyString);
++            value->SetFont(value->GetFont().Bold().Scaled(1.2f));
++            value->SetToolTip(hint);
++            column->Add(value, 0, wxEXPAND | wxBOTTOM, m_dialog.FromDIP(3));
++            column->Add(new wxStaticText(m_progress_panel, wxID_ANY, caption), 0);
++            metrics->Add(column, 1, wxEXPAND | wxRIGHT, gap);
++            return value;
++        };
++        m_layer_value = add_metric(_L("Layer"), _L("The latest layer acknowledged by the printer. Queued moves may still be running."));
++        m_time_value = add_metric(_L("Elapsed / estimated"), _L("Actual time since starting the print and the original slicer estimate."));
++        m_commands_value = add_metric(_L("Commands acknowledged"), wxEmptyString);
++        progress_layout->Add(metrics, 0, wxEXPAND | wxALL, margin);
++        m_progress_panel->SetSizer(progress_layout);
++        layout->Add(m_progress_panel, 0, wxEXPAND | wxBOTTOM, gap);
++
 +        m_status = new wxStaticText(&m_dialog, wxID_ANY, wxEmptyString);
-+        layout->Add(m_status, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, margin);
++        layout->Add(m_status, 0, wxEXPAND | wxTOP, gap);
 +        m_details = new wxTextCtrl(&m_dialog, wxID_ANY, wxEmptyString, wxDefaultPosition,
 +                                   wxSize(-1, m_dialog.FromDIP(65)), wxTE_READONLY | wxTE_MULTILINE | wxTE_WORDWRAP);
-+        layout->Add(m_details, 1, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, margin);
++        layout->Add(m_details, 1, wxEXPAND | wxTOP, gap);
 +        m_details->Hide();
 +
 +        auto *actions = new wxBoxSizer(wxHORIZONTAL);
-+        m_cancel_print = new wxButton(&m_dialog, wxID_ANY, _L("Stop print"));
++        m_cancel_print = new Button(&m_dialog, _L("Stop print"));
++        m_cancel_print->SetStyle(ButtonStyle::Regular, ButtonType::Choice);
 +        m_cancel_print->SetToolTip(_L("Stop the USB print and turn off the heaters. The printer may finish queued moves or park the print head."));
-+        m_stop = new wxButton(&m_dialog, wxID_ANY, _L("Emergency stop"));
++        m_stop = new Button(&m_dialog, _L("Emergency stop"));
++        m_stop->SetStyle(ButtonStyle::Alert, ButtonType::Choice);
 +        m_stop->SetToolTip(_L("Halt the printer in an emergency. The printer will need a reset."));
-+        m_buddy = new wxButton(&m_dialog, wxID_ANY, _L("Android Buddy…"));
 +        m_close = new wxButton(&m_dialog, wxID_CANCEL, _L("Close"));
-+        m_start = new wxButton(&m_dialog, wxID_ANY, _L("Start print"));
-+        actions->Add(m_cancel_print, 0, wxRIGHT, gap);
-+        actions->Add(m_stop, 0, wxRIGHT, gap);
-+        actions->Add(m_buddy, 0);
++        m_start = new Button(&m_dialog, _L("Start print"));
++        m_start->SetStyle(ButtonStyle::Confirm, ButtonType::Choice);
++        actions->Add(m_stop, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, gap);
 +        actions->AddStretchSpacer();
-+        actions->Add(m_close, 0, wxRIGHT, gap);
-+        actions->Add(m_start, 0);
-+        layout->Add(actions, 0, wxEXPAND | wxALL, margin);
++        actions->Add(m_close, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, gap);
++        actions->Add(m_start, 0, wxALIGN_CENTER_VERTICAL);
++        actions->Add(m_cancel_print, 0, wxALIGN_CENTER_VERTICAL);
++        layout->AddStretchSpacer();
++        layout->Add(actions, 0, wxEXPAND | wxTOP, margin);
++        outer->Add(layout, 1, wxEXPAND | wxALL, margin);
 +
 +        m_reload->Bind(wxEVT_BUTTON, &Impl::on_reload, this);
 +        m_ports_control->Bind(wxEVT_CHOICE, &Impl::on_port, this);
@@ -28171,13 +28300,19 @@ index 0000000000000000000000000000000000000000..9676b1f3b33a99c199873a33a1365193
 +        m_buddy->Bind(wxEVT_BUTTON, &Impl::on_buddy, this);
 +        m_close->Bind(wxEVT_BUTTON, &Impl::on_close, this);
 +        m_dialog.Bind(wxEVT_CLOSE_WINDOW, &Impl::on_window_close, this);
++        m_dialog.Bind(wxEVT_SYS_COLOUR_CHANGED, [this](wxSysColourChangedEvent &event) {
++            m_progress_panel->SetBackgroundColour(StateColor::darkModeColorFor(wxColour("#F8F8F8")));
++            event.Skip();
++        });
 +        Bind(wxEVT_TIMER, &Impl::on_timer, this, m_timer.GetId());
 +        m_close->SetDefault();
 +
 +        refresh_ports();
-+        m_dialog.SetSizerAndFit(layout);
++        clear_progress();
++        m_dialog.SetSizerAndFit(outer);
 +        m_dialog.SetMinSize(m_dialog.GetSize());
 +        m_dialog.CenterOnParent();
++        wxGetApp().UpdateDlgDarkUI(&m_dialog);
 +        m_timer.Start(100);
 +    }
 +
@@ -28223,8 +28358,48 @@ index 0000000000000000000000000000000000000000..9676b1f3b33a99c199873a33a1365193
 +            return;
 +        m_status_text = status;
 +        m_status->SetLabel(status);
-+        m_status->Wrap(m_dialog.FromDIP(490));
++        m_status->Wrap(-1);
++        m_status->Wrap(m_dialog.FromDIP(520));
 +        fit_layout();
++    }
++
++    void clear_progress()
++    {
++        m_progress->SetValue(0);
++        m_percent->SetLabel(wxString::Format(_L("%d%% streamed"), 0));
++        m_layer_value->SetLabel(_L("—"));
++        m_time_value->SetLabel(_L("—"));
++        m_commands_value->SetLabel(_L("—"));
++        m_progress_panel->Layout();
++    }
++
++    void show_progress(const Mini::PrintProgress &print)
++    {
++        using namespace std::chrono;
++        const int percent = print.commands == 0 ? 0
++            : static_cast<int>(100.0 * std::min(print.acknowledged, print.commands) / print.commands);
++        if (print.commands != 0) m_progress->SetValue(percent);
++        const double elapsed = duration<double, minutes::period>(Clock::now() - m_started_at).count();
++        // TRN: Minutes elapsed, followed by approximate total print minutes.
++        const wxString time = print.estimated_time
++            ? wxString::Format(_L("%.1f / ~%lld min"), elapsed, static_cast<long long>(ceil<minutes>(*print.estimated_time).count()))
++            : wxString::Format(_L("%.1f min"), elapsed);
++        const auto pair = _L("%zu / %zu");
++        bool changed = false;
++        auto set_value = [&](wxStaticText *label, const wxString &value) {
++            if (label->GetLabel() == value) return;
++            label->SetLabel(value);
++            changed = true;
++        };
++        set_value(m_percent, wxString::Format(_L("%d%% streamed"), percent));
++        set_value(m_layer_value, print.layers == 0 ? _L("—") : wxString::Format(pair, print.layer, print.layers));
++        set_value(m_time_value, time);
++        set_value(m_commands_value, print.commands == 0 ? _L("—") : wxString::Format(pair, print.acknowledged, print.commands));
++        if (changed) {
++            m_progress_panel->InvalidateBestSize();
++            fit_layout();
++            m_progress_panel->Layout();
++        }
 +    }
 +
 +    void set_details(const wxString &text)
@@ -28246,19 +28421,27 @@ index 0000000000000000000000000000000000000000..9676b1f3b33a99c199873a33a1365193
 +    void update_controls()
 +    {
 +        const bool idle = m_phase == Phase::Idle;
-+        const bool connected = m_phase == Phase::Connected || m_phase == Phase::Complete || m_phase == Phase::StopUnconfirmed;
++        const bool printing = is_printing();
++        const bool connected = printing || m_phase == Phase::Connected || m_phase == Phase::Complete || m_phase == Phase::StopUnconfirmed;
++        const bool show_stop = printing || m_phase == Phase::StopUnconfirmed;
 +        m_ports_control->Enable(idle && !m_ports.empty());
 +        m_reload->Enable(idle);
 +        m_connect->SetLabel(connected ? _L("Disconnect") : _L("Connect"));
-+        m_connect->Enable(connected || (idle && m_ports_control->GetSelection() != wxNOT_FOUND));
++        m_connect->Enable((connected && !printing) || (idle && m_ports_control->GetSelection() != wxNOT_FOUND));
++        m_link_status->SetLabel(connected ? _L("Connected") : m_phase == Phase::Connecting ? _L("Connecting…")
++            : m_phase == Phase::Stopping ? _L("Disconnecting…") : _L("Disconnected"));
++        if (idle) m_link_status->UnsetToolTip();
 +        m_start->Enable(m_phase == Phase::Connected);
++        m_start->Show(!show_stop);
 +        m_cancel_print->Enable(m_phase == Phase::Printing);
-+        m_stop->Enable(is_printing() || m_phase == Phase::StopUnconfirmed);
++        m_cancel_print->Show(show_stop);
++        m_stop->Show(show_stop);
++        m_stop->Enable(show_stop);
 +        m_buddy->Enable(idle);
-+        const bool printing = is_printing();
 +        m_close->SetLabel(printing ? _L("Hide") : _L("Close"));
 +        m_close->SetToolTip(printing ? _L("The print continues. Reopen this window from View → USB Print Status.") : wxString());
 +        m_close->Enable(m_phase != Phase::Stopping);
++        fit_layout();
 +    }
 +
 +    void refresh_ports()
@@ -28322,10 +28505,7 @@ index 0000000000000000000000000000000000000000..9676b1f3b33a99c199873a33a1365193
 +        try {
 +            m_worker = std::async(std::launch::async, [port, connection, progress] {
 +                Mini::Callbacks callbacks;
-+                callbacks.progress = [progress](std::size_t sent, std::size_t total) {
-+                    progress->total.store(total);
-+                    progress->sent.store(sent);
-+                };
++                callbacks.progress = [progress](const Mini::PrintProgress &value) { progress->update(value); };
 +                callbacks.paused = [progress](bool paused) { progress->paused.store(paused); };
 +                auto session = std::make_shared<Mini::Session>(Mini::open_port(port), std::move(callbacks));
 +                if (!connection->publish(session)) {
@@ -28341,7 +28521,7 @@ index 0000000000000000000000000000000000000000..9676b1f3b33a99c199873a33a1365193
 +        m_connection = std::move(connection);
 +        m_counts = std::move(progress);
 +        m_phase = Phase::Connecting;
-+        m_progress->SetValue(0);
++        clear_progress();
 +        set_details(wxEmptyString);
 +        set_status(_L("Connecting and checking the printer firmware…"));
 +        update_controls();
@@ -28362,6 +28542,7 @@ index 0000000000000000000000000000000000000000..9676b1f3b33a99c199873a33a1365193
 +            show_exception(_L("Could not start the print."), error);
 +            return;
 +        }
++        m_started_at = Clock::now();
 +        m_phase = Phase::Printing;
 +        set_status(_L("Preparing the G-code for USB printing…"));
 +        update_controls();
@@ -28448,9 +28629,10 @@ index 0000000000000000000000000000000000000000..9676b1f3b33a99c199873a33a1365193
 +                const auto result = m_worker.get();
 +                if (m_phase == Phase::Connecting) {
 +                    m_phase = Phase::Connected;
-+                    set_status(_L("Original Prusa MINI+ verified. Select Start print when ready."));
-+                    set_details(usb_text(result.firmware));
++                    set_status(_L("Prusa MINI+ verified. Clear the build plate before starting."));
++                    m_link_status->SetToolTip(usb_text(result.firmware));
 +                } else if (is_printing()) {
++                    show_progress(m_counts->snapshot());
 +                    if (result.print == Mini::PrintResult::stopped) {
 +                        m_connection.reset();
 +                        m_phase = Phase::Idle;
@@ -28462,7 +28644,6 @@ index 0000000000000000000000000000000000000000..9676b1f3b33a99c199873a33a1365193
 +                        set_status(_L("Print stopped before sending any job commands."));
 +                    } else {
 +                        m_phase = Phase::Complete;
-+                        m_progress->SetValue(100);
 +                        set_status(_L("Print complete. The printer finished executing the job."));
 +                    }
 +                }
@@ -28470,7 +28651,10 @@ index 0000000000000000000000000000000000000000..9676b1f3b33a99c199873a33a1365193
 +                if (m_phase != Phase::Stopping) {
 +                    const bool printing = is_printing();
 +                    const bool canceling = m_phase == Phase::Canceling;
-+                    const bool sent_job = printing && m_counts->total.load() != 0;
++                    const auto progress = m_counts->snapshot();
++                    if (printing) show_progress(progress);
++                    if (progress.commands == 0) m_progress->SetValue(0);
++                    const bool sent_job = printing && progress.commands != 0;
 +                    if (canceling) {
 +                        m_phase = Phase::StopUnconfirmed;
 +                        show_exception(_L("G-code streaming stopped. Check the printer and its heaters."), error);
@@ -28500,7 +28684,7 @@ index 0000000000000000000000000000000000000000..9676b1f3b33a99c199873a33a1365193
 +        if (m_phase == Phase::Stopping && !m_worker.valid() && !m_interrupt.valid()) {
 +            m_connection.reset();
 +            m_phase = Phase::Idle;
-+            m_progress->SetValue(0);
++            clear_progress();
 +            if (m_interrupt_error) {
 +                set_status(m_emergency ? _L("Could not confirm that an emergency stop was sent. Use the printer controls.")
 +                                       : _L("Could not close the USB connection cleanly."));
@@ -28518,20 +28702,17 @@ index 0000000000000000000000000000000000000000..9676b1f3b33a99c199873a33a1365193
 +        if (m_phase == Phase::Connecting) {
 +            m_progress->Pulse();
 +        } else if (is_printing()) {
-+            const std::size_t total = m_counts->total.load();
-+            const std::size_t sent = m_counts->sent.load();
-+            if (total != 0)
-+                m_progress->SetValue(static_cast<int>(100.0 * std::min(sent, total) / total));
-+            else
-+                m_progress->Pulse();
++            const auto progress = m_counts->snapshot();
++            show_progress(progress);
++            if (progress.commands == 0) m_progress->Pulse();
 +            if (m_phase == Phase::Canceling)
 +                return;
 +            if (m_counts->paused.load())
 +                set_status(_L("The printer paused the job. Use its controls to resume or stop."));
-+            else if (total != 0 && sent >= total)
++            else if (progress.commands != 0 && progress.acknowledged >= progress.commands)
 +                set_status(_L("All commands acknowledged. Waiting for the printer to finish its moves…"));
-+            else if (total != 0)
-+                set_status(wxString::Format(_L("Commands acknowledged %zu / %zu"), sent, total));
++            else if (progress.commands != 0)
++                set_status(_L("Printing over USB."));
 +        }
 +    }
 +
@@ -28548,6 +28729,7 @@ index 0000000000000000000000000000000000000000..9676b1f3b33a99c199873a33a1365193
 +    const StreamSnapshot m_snapshot;
 +    const wxString m_job_name;
 +    wxTimer m_timer;
++    Clock::time_point m_started_at;
 +    Phase m_phase = Phase::Idle;
 +    bool m_emergency = false;
 +    bool m_close_after_interrupt = false;
@@ -28562,12 +28744,18 @@ index 0000000000000000000000000000000000000000..9676b1f3b33a99c199873a33a1365193
 +    wxChoice *m_ports_control = nullptr;
 +    wxButton *m_reload = nullptr;
 +    wxButton *m_connect = nullptr;
-+    wxButton *m_start = nullptr;
-+    wxButton *m_cancel_print = nullptr;
-+    wxButton *m_stop = nullptr;
++    Button *m_start = nullptr;
++    Button *m_cancel_print = nullptr;
++    Button *m_stop = nullptr;
 +    wxButton *m_buddy = nullptr;
 +    wxButton *m_close = nullptr;
++    wxPanel *m_progress_panel = nullptr;
++    wxStaticText *m_link_status = nullptr;
 +    wxGauge *m_progress = nullptr;
++    wxStaticText *m_percent = nullptr;
++    wxStaticText *m_layer_value = nullptr;
++    wxStaticText *m_time_value = nullptr;
++    wxStaticText *m_commands_value = nullptr;
 +    wxStaticText *m_status = nullptr;
 +    wxTextCtrl *m_details = nullptr;
 +};

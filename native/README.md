@@ -2,7 +2,7 @@
 
 The native preview builds OrcaSlicer v2.5.3 at commit `40c05129f566f3aef354ef4f9a6b3761fc678365` with the changes in `orca-layer-depot.patch`. The Windows x64 build uses Visual Studio's clang-cl, CMake 4.3.0 and Ninja 1.13.2.
 
-Run **Build the native Layer Depot preview** in GitHub Actions. A successful run produces the `Layer-Depot-Native-0.3.10-Windows-x64.zip` archive. Extract it and open **Layer Depot.exe** from the top-level folder. Prepare, Preview, Design and printing run in the Layer Depot window. The version folder includes the upstream license, the source patch and exact build provenance.
+Run **Build the native Layer Depot preview** in GitHub Actions. A successful run produces the `Layer-Depot-Native-0.3.11-Windows-x64.zip` archive. Extract it and open **Layer Depot.exe** from the top-level folder. Prepare, Preview, Design and printing run in the Layer Depot window. The version folder includes the upstream license, the source patch and exact build provenance.
 
 ## Prusa MINI and MINI+ process presets
 
@@ -23,6 +23,8 @@ The settings are adapted from Prusa Research’s AGPL-3.0 PrusaSlicer preset bun
 3. To have your phone control the printer, select **Android Buddy** in the stream dialog. Pair the phone on the same Wi-Fi, then send the sliced job. Start from the phone or enable **Allow start from Windows** in the Android app.
 
 During USB printing, use **Hide** to move the progress window out of the way while you keep editing or slicing. Reopen it with **View → USB Print Status**. Layer Depot streams the G-code saved when you opened the print window, so edits to the current project cannot change that job.
+
+The percentage and layer number follow acknowledged G-code. The printer may still be executing queued moves after the stream reaches 100%. The time readout shows elapsed minutes and the slicer's original estimate when the G-code provides it. Design estimates include generated toolpath motion and retractions.
 
 Use **Stop print** to cut off the G-code stream and request the MINI+ firmware's normal print abort. The printer may finish queued moves or move the head to park. Layer Depot verifies that motion has finished and both heater targets are off before showing the print as stopped. Reconnect before starting another print. **Emergency stop** sends a full shutdown and requires a printer reset. [Prusa firmware serial abort](https://github.com/prusa3d/Prusa-Firmware-Buddy/blob/v8.0.3/src/marlin_stubs/host/M604.cpp)
 
@@ -78,4 +80,4 @@ The launcher links its checked-in Windows icon resource. After changing `assets/
 
 The upstream compatibility workflow compiles the portable MINI serial and Design code against the latest stable Orca source. Its fixtures inspect generated XYZ and extrusion moves and validate that a textured tilted tube passes the serial streamer's G-code preflight.
 
-Select **Publish the tested native ZIP as a GitHub preview release** when dispatching the workflow to publish the verified archive as `native-v0.3.10` and make it the current GitHub download. The native launcher checks `native-v` releases, verifies the ZIP's GitHub SHA-256 digest, and stages the newer version directory. Use **Restart to update** in the app once it is ready, or open **Layer Depot.exe** again to start the staged version.
+Select **Publish the tested native ZIP as a GitHub preview release** when dispatching the workflow to publish the verified archive as `native-v0.3.11` and make it the current GitHub download. The native launcher checks `native-v` releases, verifies the ZIP's GitHub SHA-256 digest, and stages the newer version directory. Use **Restart to update** in the app once it is ready, or open **Layer Depot.exe** again to start the staged version.

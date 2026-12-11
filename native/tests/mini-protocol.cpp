@@ -120,6 +120,39 @@ int main(int argc, char **argv)
     const auto oversized = file("oversized.gcode", "G28\nM117 " + std::string(87, 'x'));
     assert(failure([&] { Session::validate(oversized); }).find("95-byte") != std::string::npos);
 
+    std::cerr << "sliced layer markers, footer time estimates, and acknowledged progress\n";
+    {
+        auto port = std::make_unique<Fake>();
+        auto *fake = port.get();
+        fake->answer = [](Fake &self, const auto &line) { self.ack(line); };
+        std::vector<PrintProgress> updates;
+        Callbacks callbacks;
+        callbacks.progress = [&](const PrintProgress &progress) { updates.push_back(progress); };
+        Session printer(std::move(port), std::move(callbacks));
+        printer.identify();
+        const auto sliced = file("layer-progress.gcode", "G28\r\n; CHANGE_LAYER\r\n; Z_HEIGHT: 0.2\nG1 X2\n"
+            ";LAYER_CHANGE\r;Z:0.4\rG1 X3\r\nG1 X4 ;LAYER_CHANGE\n;LAYER_CHANGE\n"
+            "; estimated printing time (silent mode) = 1h 2m 3s\n"
+            "; estimated printing time (normal mode) = 1d 2h 3m 4s\n");
+        assert(printer.print(sliced) == PrintResult::completed);
+        const std::array<std::size_t, 5> layers{0, 0, 1, 2, 2};
+        assert(updates.size() == layers.size());
+        for (std::size_t index = 0; index < updates.size(); ++index) {
+            assert(updates[index].acknowledged == index && updates[index].commands == 4);
+            assert(updates[index].layer == layers[index] && updates[index].layers == 2);
+            assert(updates[index].estimated_time == 24h + 2h + 3min + 4s);
+        }
+        assert(fake->sent.size() == 7);
+        for (const auto &line : fake->sent) assert(line.find(';') == std::string::npos);
+
+        updates.clear();
+        const auto custom = file("no-progress-metadata.gcode", "G28\nG1 X2\n"
+            "; estimated printing time (normal mode) = 99999999999999999999d\n");
+        assert(printer.print(custom) == PrintResult::completed);
+        assert(updates.back().acknowledged == 2 && updates.back().layers == 0);
+        assert(!updates.back().estimated_time);
+    }
+
     std::cerr << "firmware gating\n";
     {
         auto port = std::make_unique<Fake>();

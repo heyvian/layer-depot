@@ -70,6 +70,8 @@ int main(int argc, char **argv)
     assert(gcode.find("M104 S208\n") != gcode.npos);
     assert(count(gcode, "M106 S128\n") == 1);
     assert(gcode.find("M400\nM104 S0\nM140 S0\nM107\nM84\n") != gcode.npos);
+    const auto estimated_seconds = static_cast<long long>(std::ceil(program.estimated_motion_seconds));
+    assert(gcode.find("; estimated printing time (normal mode) = " + std::to_string(estimated_seconds) + "s\n") != gcode.npos);
     assert(count(gcode, ";LAYER_CHANGE\n") == 2);
     assert(count(gcode, ";HEIGHT:0.2000\n") == 2);
     const auto gap = line_at(gcode, "G1 X30.0000 Y20.0000 Z0.2000");
