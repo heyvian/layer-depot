@@ -14,7 +14,7 @@ These steps use the native Layer Depot preview on Windows 10 or 11 x64. Look for
 4. Select the printer’s **USB port**, then choose **Connect**. Layer Depot checks the printer’s firmware identity before **Start print** becomes available.
 5. Make sure the printer is idle and the plate is clear. Choose **Start print**. Keep the PC awake and the cable connected until Layer Depot reports that the printer finished the job.
 
-**Print progress** shows percentage streamed, current and total layers, elapsed minutes against the slicer's estimate, and commands acknowledged. The printer can still be executing queued moves at 100% streamed. Layer counts and the time estimate depend on metadata in the sliced file.
+**Print progress** shows percentage streamed, current and total layers, elapsed minutes against the slicer's estimate, and commands acknowledged. **Time remaining** counts down during active printing, and **Estimated finish** uses the computer's local clock. The countdown holds when the printer is paused. The printer can still be executing queued moves at 100% streamed. Layer counts and the time estimate depend on metadata in the sliced file.
 
 You can work on another plate or project while the print runs. Click **Hide** to get the print window out of the way. Open **View → USB Print Status** to check progress or stop the print. Layer Depot waits for the print to finish or stop before it quits or restarts for an update.
 

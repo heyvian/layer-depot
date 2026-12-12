@@ -28031,10 +28031,10 @@ index 0000000000000000000000000000000000000000..91c76e030d187b8e2955b2c9b64775ed
 +} // namespace Slic3r::GUI::LayerDepotMini
 diff --git a/src/slic3r/GUI/LayerDepotStreamDialog.cpp b/src/slic3r/GUI/LayerDepotStreamDialog.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..b4691e884349d61afbcb8ea6d6d2c1d7e8ffdae7
+index 0000000000000000000000000000000000000000..233d8a72ba97e46d187ba326eec3f79df22ebf28
 --- /dev/null
 +++ b/src/slic3r/GUI/LayerDepotStreamDialog.cpp
-@@ -0,0 +1,943 @@
+@@ -0,0 +1,1008 @@
 +#include "LayerDepotStreamDialog.hpp"
 +
 +#include "GUI.hpp"
@@ -28063,6 +28063,7 @@ index 0000000000000000000000000000000000000000..b4691e884349d61afbcb8ea6d6d2c1d7
 +#include <vector>
 +#include <wx/button.h>
 +#include <wx/choice.h>
++#include <wx/datetime.h>
 +#include <wx/dcbuffer.h>
 +#include <wx/event.h>
 +#include <wx/filename.h>
@@ -28154,6 +28155,29 @@ index 0000000000000000000000000000000000000000..b4691e884349d61afbcb8ea6d6d2c1d7
 +}
 +
 +enum class Phase { Idle, Connecting, Connected, Printing, Canceling, StopUnconfirmed, Stopping, Complete };
++enum class EstimateState { Running, Finished, Stopped };
++
++wxString local_finish_time(const wxDateTime &now, std::chrono::seconds remaining)
++{
++    const wxDateTime last_date(31, wxDateTime::Dec, 9999);
++    if (remaining.count() > (last_date - now).GetSeconds().GetValue()) return _L("—");
++    const auto finish = now + wxTimeSpan::Seconds(remaining.count());
++    wxString time = finish.Format("%H:%M");
++#ifdef __WXMSW__
++    const auto local = finish.GetTm();
++    SYSTEMTIME fields{};
++    fields.wYear = static_cast<WORD>(local.year);
++    fields.wMonth = static_cast<WORD>(local.mon + 1);
++    fields.wDay = local.mday;
++    fields.wHour = local.hour;
++    fields.wMinute = local.min;
++    wchar_t buffer[80]{};
++    if (GetTimeFormatEx(LOCALE_NAME_USER_DEFAULT, TIME_NOSECONDS, &fields, nullptr, buffer, 80))
++        time = buffer;
++#endif
++    // TRN: Local date and time for a print expected to finish on a later day.
++    return finish.IsSameDate(now) ? time : wxString::Format(_L("%s %s"), finish.FormatDate(), time);
++}
 +
 +class SilkAnimation final : public wxWindow
 +{
@@ -28449,20 +28473,24 @@ index 0000000000000000000000000000000000000000..b4691e884349d61afbcb8ea6d6d2c1d7
 +        progress_layout->Add(m_progress, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, margin);
 +
 +        auto *metrics = new wxBoxSizer(wxHORIZONTAL);
-+        auto add_metric = [&](const wxString &caption, const wxString &hint) {
++        auto add_metric = [&](wxBoxSizer *row, const wxString &caption, const wxString &hint) {
 +            auto *column = new wxBoxSizer(wxVERTICAL);
 +            auto *value = new wxStaticText(m_progress_panel, wxID_ANY, wxEmptyString);
 +            value->SetFont(value->GetFont().Bold().Scaled(1.2f));
 +            value->SetToolTip(hint);
 +            column->Add(value, 0, wxEXPAND | wxBOTTOM, m_dialog.FromDIP(3));
 +            column->Add(new wxStaticText(m_progress_panel, wxID_ANY, caption), 0);
-+            metrics->Add(column, 1, wxEXPAND | wxRIGHT, gap);
++            row->Add(column, 1, wxEXPAND | wxRIGHT, gap);
 +            return value;
 +        };
-+        m_layer_value = add_metric(_L("Layer"), _L("The latest layer acknowledged by the printer. Queued moves may still be running."));
-+        m_time_value = add_metric(_L("Elapsed / estimated"), _L("Actual time since starting the print and the original slicer estimate."));
-+        m_commands_value = add_metric(_L("Commands acknowledged"), wxEmptyString);
++        m_layer_value = add_metric(metrics, _L("Layer"), _L("The latest layer acknowledged by the printer. Queued moves may still be running."));
++        m_time_value = add_metric(metrics, _L("Elapsed / estimated"), _L("Actual time since starting the print and the original slicer estimate."));
++        m_commands_value = add_metric(metrics, _L("Commands acknowledged"), wxEmptyString);
 +        progress_layout->Add(metrics, 0, wxEXPAND | wxALL, margin);
++        auto *forecast = new wxBoxSizer(wxHORIZONTAL);
++        m_remaining_value = add_metric(forecast, _L("Time remaining"), _L("Estimated printing time left. This countdown holds while the printer is paused."));
++        m_finish_value = add_metric(forecast, _L("Estimated finish"), _L("Projected finish time according to this computer’s clock."));
++        progress_layout->Add(forecast, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, margin);
 +        m_silk = new SilkAnimation(m_progress_panel);
 +        progress_layout->Add(m_silk, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, gap);
 +        m_progress_panel->SetSizer(progress_layout);
@@ -28575,16 +28603,20 @@ index 0000000000000000000000000000000000000000..b4691e884349d61afbcb8ea6d6d2c1d7
 +        m_layer_value->SetLabel(_L("—"));
 +        m_time_value->SetLabel(_L("—"));
 +        m_commands_value->SetLabel(_L("—"));
++        m_remaining_value->SetLabel(_L("—"));
++        m_finish_value->SetLabel(_L("—"));
 +        m_progress_panel->Layout();
 +    }
 +
-+    void show_progress(const Mini::PrintProgress &print)
++    void show_progress(const Mini::PrintProgress &print, EstimateState estimate_state)
 +    {
 +        using namespace std::chrono;
 +        const int percent = print.commands == 0 ? 0
 +            : static_cast<int>(100.0 * std::min(print.acknowledged, print.commands) / print.commands);
 +        if (print.commands != 0) m_progress->SetValue(percent);
-+        const double elapsed = duration<double, minutes::period>(Clock::now() - m_started_at).count();
++        const auto now = Clock::now();
++        const auto elapsed_time = now - m_started_at;
++        const double elapsed = duration<double, minutes::period>(elapsed_time).count();
 +        // TRN: Minutes elapsed, followed by approximate total print minutes.
 +        const wxString time = print.estimated_time
 +            ? wxString::Format(_L("%.1f / ~%lld min"), elapsed, static_cast<long long>(ceil<minutes>(*print.estimated_time).count()))
@@ -28600,6 +28632,32 @@ index 0000000000000000000000000000000000000000..b4691e884349d61afbcb8ea6d6d2c1d7
 +        set_value(m_layer_value, print.layers == 0 ? _L("—") : wxString::Format(pair, print.layer, print.layers));
 +        set_value(m_time_value, time);
 +        set_value(m_commands_value, print.commands == 0 ? _L("—") : wxString::Format(pair, print.acknowledged, print.commands));
++
++        const bool paused = m_counts->paused.load();
++        if (paused && !m_pause_started) {
++            m_pause_started = now;
++        } else if (!paused && m_pause_started) {
++            m_paused_time += now - *m_pause_started;
++            m_pause_started.reset();
++        }
++
++        wxString time_remaining = _L("—");
++        wxString finish = _L("—");
++        if (estimate_state == EstimateState::Finished) {
++            time_remaining = _L("0 min");
++        } else if (estimate_state == EstimateState::Running && print.estimated_time) {
++            const auto active = duration_cast<seconds>(m_pause_started.value_or(now) - m_started_at - m_paused_time);
++            const auto remaining = *print.estimated_time - active;
++            if (remaining <= seconds::zero()) {
++                time_remaining = _L("Estimate exceeded");
++            } else {
++                time_remaining = remaining < minutes(1) ? _L("<1 min") :
++                    wxString::Format(_L("~%lld min"), static_cast<long long>(ceil<minutes>(remaining).count()));
++                finish = paused ? _L("Paused") : local_finish_time(wxDateTime::Now(), remaining);
++            }
++        }
++        set_value(m_remaining_value, time_remaining);
++        set_value(m_finish_value, finish);
 +        if (changed) {
 +            m_progress_panel->InvalidateBestSize();
 +            fit_layout();
@@ -28748,6 +28806,8 @@ index 0000000000000000000000000000000000000000..b4691e884349d61afbcb8ea6d6d2c1d7
 +            return;
 +        }
 +        m_started_at = Clock::now();
++        m_paused_time = Clock::duration::zero();
++        m_pause_started.reset();
 +        m_phase = Phase::Printing;
 +        set_status(_L("Preparing the G-code for USB printing…"));
 +        update_controls();
@@ -28838,7 +28898,8 @@ index 0000000000000000000000000000000000000000..b4691e884349d61afbcb8ea6d6d2c1d7
 +                    set_status(_L("Prusa MINI+ verified. Clear the build plate before starting."));
 +                    m_link_status->SetToolTip(usb_text(result.firmware));
 +                } else if (is_printing()) {
-+                    show_progress(m_counts->snapshot());
++                    show_progress(m_counts->snapshot(), result.print == Mini::PrintResult::completed
++                        ? EstimateState::Finished : EstimateState::Stopped);
 +                    if (result.print == Mini::PrintResult::stopped) {
 +                        m_connection.reset();
 +                        m_phase = Phase::Idle;
@@ -28858,7 +28919,7 @@ index 0000000000000000000000000000000000000000..b4691e884349d61afbcb8ea6d6d2c1d7
 +                    const bool printing = is_printing();
 +                    const bool canceling = m_phase == Phase::Canceling;
 +                    const auto progress = m_counts->snapshot();
-+                    if (printing) show_progress(progress);
++                    if (printing) show_progress(progress, EstimateState::Stopped);
 +                    if (progress.commands == 0) m_progress->SetValue(0);
 +                    const bool sent_job = printing && progress.commands != 0;
 +                    if (canceling) {
@@ -28909,7 +28970,7 @@ index 0000000000000000000000000000000000000000..b4691e884349d61afbcb8ea6d6d2c1d7
 +            m_progress->Pulse();
 +        } else if (is_printing()) {
 +            const auto progress = m_counts->snapshot();
-+            show_progress(progress);
++            show_progress(progress, m_phase == Phase::Printing ? EstimateState::Running : EstimateState::Stopped);
 +            if (progress.commands == 0) m_progress->Pulse();
 +            if (m_phase == Phase::Canceling)
 +                return;
@@ -28936,6 +28997,8 @@ index 0000000000000000000000000000000000000000..b4691e884349d61afbcb8ea6d6d2c1d7
 +    const wxString m_job_name;
 +    wxTimer m_timer;
 +    Clock::time_point m_started_at;
++    Clock::duration m_paused_time{};
++    std::optional<Clock::time_point> m_pause_started;
 +    Phase m_phase = Phase::Idle;
 +    bool m_emergency = false;
 +    bool m_close_after_interrupt = false;
@@ -28963,6 +29026,8 @@ index 0000000000000000000000000000000000000000..b4691e884349d61afbcb8ea6d6d2c1d7
 +    wxStaticText *m_layer_value = nullptr;
 +    wxStaticText *m_time_value = nullptr;
 +    wxStaticText *m_commands_value = nullptr;
++    wxStaticText *m_remaining_value = nullptr;
++    wxStaticText *m_finish_value = nullptr;
 +    wxStaticText *m_status = nullptr;
 +    wxTextCtrl *m_details = nullptr;
 +};
