@@ -28031,7 +28031,7 @@ index 0000000000000000000000000000000000000000..91c76e030d187b8e2955b2c9b64775ed
 +} // namespace Slic3r::GUI::LayerDepotMini
 diff --git a/src/slic3r/GUI/LayerDepotStreamDialog.cpp b/src/slic3r/GUI/LayerDepotStreamDialog.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..233d8a72ba97e46d187ba326eec3f79df22ebf28
+index 0000000000000000000000000000000000000000..e8b649d1183c3bfb405dc27de4bfbcc89d7f757c
 --- /dev/null
 +++ b/src/slic3r/GUI/LayerDepotStreamDialog.cpp
 @@ -0,0 +1,1008 @@
@@ -28266,10 +28266,10 @@ index 0000000000000000000000000000000000000000..233d8a72ba97e46d187ba326eec3f79d
 +        // the crop so that the tower can scroll indefinitely without a bottom.
 +        const int first = static_cast<int>(std::floor(2 * (deposited - (viewport_height - rim_y + depth) / pitch - 1)));
 +        for (int half_turn = first; 0.5 * half_turn < deposited; ++half_turn) {
-+            const bool near = half_turn % 2 == 0;
-+            auto &path = near ? front : back;
++            const bool front_half = half_turn % 2 == 0;
++            auto &path = front_half ? front : back;
 +            const double end = std::min(0.5 * (half_turn + 1), deposited);
-+            const double start = near ? 0.5 * half_turn : std::max(0.5 * half_turn, deposited - 0.86);
++            const double start = front_half ? 0.5 * half_turn : std::max(0.5 * half_turn, deposited - 0.86);
 +            if (start >= end) continue;
 +            path.MoveToPoint(silk_point(start, deposited));
 +            constexpr int samples = 24;
