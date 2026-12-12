@@ -28031,10 +28031,10 @@ index 0000000000000000000000000000000000000000..91c76e030d187b8e2955b2c9b64775ed
 +} // namespace Slic3r::GUI::LayerDepotMini
 diff --git a/src/slic3r/GUI/LayerDepotStreamDialog.cpp b/src/slic3r/GUI/LayerDepotStreamDialog.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..8c3d271261085403b51fdedd87988249d0fc3227
+index 0000000000000000000000000000000000000000..d2fb5e721529ef0857279a389784e5002dc2abfe
 --- /dev/null
 +++ b/src/slic3r/GUI/LayerDepotStreamDialog.cpp
-@@ -0,0 +1,736 @@
+@@ -0,0 +1,932 @@
 +#include "LayerDepotStreamDialog.hpp"
 +
 +#include "GUI.hpp"
@@ -28048,6 +28048,7 @@ index 0000000000000000000000000000000000000000..8c3d271261085403b51fdedd87988249
 +#include <algorithm>
 +#include <atomic>
 +#include <chrono>
++#include <cmath>
 +#include <cstddef>
 +#include <exception>
 +#include <filesystem>
@@ -28062,16 +28063,21 @@ index 0000000000000000000000000000000000000000..8c3d271261085403b51fdedd87988249
 +#include <vector>
 +#include <wx/button.h>
 +#include <wx/choice.h>
++#include <wx/dcbuffer.h>
 +#include <wx/event.h>
 +#include <wx/filename.h>
 +#include <wx/font.h>
 +#include <wx/gauge.h>
++#include <wx/graphics.h>
 +#include <wx/panel.h>
 +#include <wx/sizer.h>
 +#include <wx/stattext.h>
 +#include <wx/string.h>
 +#include <wx/textctrl.h>
 +#include <wx/timer.h>
++#ifdef __WXMSW__
++#include <wx/msw/wrapwin.h>
++#endif
 +
 +namespace Slic3r::GUI {
 +namespace {
@@ -28148,6 +28154,190 @@ index 0000000000000000000000000000000000000000..8c3d271261085403b51fdedd87988249
 +}
 +
 +enum class Phase { Idle, Connecting, Connected, Printing, Canceling, StopUnconfirmed, Stopping, Complete };
++
++class SilkAnimation final : public wxWindow
++{
++public:
++    explicit SilkAnimation(wxWindow *parent)
++        : wxWindow(parent, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxFULL_REPAINT_ON_RESIZE), m_frames(this)
++    {
++        SetBackgroundStyle(wxBG_STYLE_PAINT);
++        SetBackgroundColour(parent->GetBackgroundColour());
++        SetMinSize(FromDIP(wxSize(-1, 112)));
++        Bind(wxEVT_PAINT, &SilkAnimation::on_paint, this);
++        Bind(wxEVT_TIMER, [this](wxTimerEvent &) { Refresh(false); }, m_frames.GetId());
++        Bind(wxEVT_DPI_CHANGED, [this](wxDPIChangedEvent &event) {
++            SetMinSize(FromDIP(wxSize(-1, 112)));
++            InvalidateBestSize();
++            GetParent()->Layout();
++            event.Skip();
++        });
++    }
++
++    bool AcceptsFocus() const override { return false; }
++
++    void set_playing(bool playing)
++    {
++#ifdef __WXMSW__
++        BOOL enabled = TRUE;
++        if (playing && SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &enabled, 0))
++            playing = enabled != FALSE;
++#endif
++        if (playing == m_frames.IsRunning()) return;
++        const auto now = Clock::now();
++        if (playing) {
++            m_resumed = now;
++            m_frames.Start(33);
++        } else {
++            m_elapsed += now - m_resumed;
++            m_frames.Stop();
++        }
++        Refresh(false);
++    }
++
++private:
++    static constexpr double tau = 6.283185307179586;
++    static constexpr double center = 176.0;
++    static constexpr double base = 88.0;
++    static constexpr double radius = 60.0;
++    static constexpr double depth = 12.0;
++    static constexpr double pitch = 7.2;
++
++    static wxPoint2DDouble silk_point(double turns)
++    {
++        const double angle = tau * turns;
++        return {center + radius * std::cos(angle), base + depth * std::sin(angle) - pitch * turns};
++    }
++
++    static void draw_build_plate(wxGraphicsContext &gc, bool dark)
++    {
++        auto plate = gc.CreatePath();
++        plate.MoveToPoint(81, 79);
++        plate.AddLineToPoint(271, 79);
++        plate.AddQuadCurveToPoint(279, 79, 284, 84);
++        plate.AddLineToPoint(310, 102);
++        plate.AddQuadCurveToPoint(319, 109, 307, 109);
++        plate.AddLineToPoint(45, 109);
++        plate.AddQuadCurveToPoint(33, 109, 42, 102);
++        plate.AddLineToPoint(68, 84);
++        plate.AddQuadCurveToPoint(73, 79, 81, 79);
++        plate.CloseSubpath();
++        gc.SetBrush(wxBrush(dark ? wxColour("#2B3D3C") : wxColour("#E4EEEA")));
++        gc.SetPen(wxPen(dark ? wxColour("#415752") : wxColour("#C9DCD5")));
++        gc.DrawPath(plate);
++
++        gc.SetPen(wxPen(dark ? wxColour("#384C49") : wxColour("#D1E3DA")));
++        for (double x = -4; x <= 4; ++x) gc.StrokeLine(center + 21 * x, 80, center + 29 * x, 108);
++        gc.StrokeLine(64, 88, 288, 88);
++        gc.StrokeLine(50, 98, 302, 98);
++        gc.SetPen(*wxTRANSPARENT_PEN);
++        gc.SetBrush(wxBrush(wxColour(19, 65, 55, dark ? 88 : 24)));
++        gc.DrawEllipse(center - 70, 79, 140, 25);
++    }
++
++    static void draw_spinning(wxGraphicsContext &gc, double phase, bool dark)
++    {
++        // Fade through the cleared plate between cylinders, with no jump at the loop boundary.
++        const double fade = std::clamp(std::min(phase, 1.0 - phase) / 0.07, 0.0, 1.0);
++        const auto tint = [fade](wxColour color, int alpha = 255) {
++            return wxColour(color.Red(), color.Green(), color.Blue(), static_cast<unsigned char>(alpha * fade));
++        };
++        const double step = 14 * tau * phase;
++        const double head_turn = 1.18 + 6.2 * phase + 0.024 * std::sin(step);
++        const double spacing = 0.018 + 0.004 * std::sin(step + 0.8);
++        const double deposited = head_turn - 6 * spacing - 0.035;
++        const double rim = base - pitch * deposited;
++        const wxColour thread = dark ? wxColour("#85D1B9") : wxColour("#3D9D86");
++
++        auto wall = gc.CreatePath();
++        wall.MoveToPoint(center - radius, rim);
++        wall.AddCurveToPoint(center - radius, rim - depth * 1.33, center + radius, rim - depth * 1.33, center + radius, rim);
++        wall.AddLineToPoint(center + radius, base);
++        wall.AddCurveToPoint(center + radius, base + depth * 1.33, center - radius, base + depth * 1.33, center - radius, base);
++        wall.CloseSubpath();
++        gc.SetPen(*wxTRANSPARENT_PEN);
++        gc.SetBrush(gc.CreateLinearGradientBrush(center - radius, 0, center + radius, 0, tint(thread, 25), tint(thread, 90)));
++        gc.FillPath(wall);
++
++        auto front = gc.CreatePath();
++        auto back = gc.CreatePath();
++        for (int half_turn = 0; 0.5 * half_turn < deposited; ++half_turn) {
++            auto &path = half_turn % 2 == 0 ? front : back;
++            const double start = 0.5 * half_turn;
++            const double end = std::min(start + 0.5, deposited);
++            path.MoveToPoint(silk_point(start));
++            constexpr int samples = 24;
++            for (int sample = 1; sample <= samples; ++sample)
++                path.AddLineToPoint(silk_point(start + (end - start) * sample / samples));
++        }
++        gc.SetPen(gc.CreatePen(wxGraphicsPenInfo(tint(thread, 110)).Width(1.3).Cap(wxCAP_ROUND)));
++        gc.StrokePath(back);
++        gc.SetPen(gc.CreatePen(wxGraphicsPenInfo(tint(thread, 245)).Width(2.0).Cap(wxCAP_ROUND)));
++        gc.StrokePath(front);
++
++        const auto tip = silk_point(deposited);
++        const auto tail = silk_point(head_turn - 6 * spacing);
++        gc.StrokeLine(tip.m_x, tip.m_y, tail.m_x, tail.m_y - 2);
++
++        const wxColour ink("#1B4035");
++        for (int segment = 6; segment >= 0; --segment) {
++            const auto point = silk_point(head_turn - segment * spacing);
++            const double travel = std::sin(step - 0.75 * segment);
++            const double y = point.m_y - 4.5 - (segment == 0 ? 0.0 : 4.0 * std::max(0.0, travel));
++            const double x = point.m_x;
++            const double size = segment == 0 ? 8.4 : 6.6 - 0.3 * segment;
++            const wxColour body = segment == 0 ? wxColour("#E2EF9F") :
++                (segment % 2 == 0 ? wxColour("#B7DB83") : wxColour("#95C879"));
++
++            gc.SetPen(gc.CreatePen(wxGraphicsPenInfo(tint(ink)).Width(1.15).Cap(wxCAP_ROUND)));
++            gc.StrokeLine(x - 1, y + 4, x - 2.5 + travel, y + 7);
++            gc.SetBrush(wxBrush(tint(body)));
++            gc.DrawEllipse(x - size, y - size * 0.86, 2 * size, 1.72 * size);
++            if (segment != 0) {
++                gc.SetPen(*wxTRANSPARENT_PEN);
++                gc.SetBrush(wxBrush(tint(wxColour("#F8FFD6"), 148)));
++                gc.DrawEllipse(x - 2.8, y - 3.1, 3.0, 1.6);
++                continue;
++            }
++
++            const double lean = -2.3 * std::sin(tau * head_turn);
++            auto antennae = gc.CreatePath();
++            antennae.MoveToPoint(x - 3.7, y - 5.2);
++            antennae.AddQuadCurveToPoint(x - 4.3 + lean, y - 12.0, x - 6.1 + lean, y - 12.4);
++            antennae.MoveToPoint(x + 2.4, y - 5.6);
++            antennae.AddQuadCurveToPoint(x + 2.8 + lean, y - 12.3, x + 5.4 + lean, y - 13.2);
++            gc.StrokePath(antennae);
++            gc.SetPen(*wxTRANSPARENT_PEN);
++            gc.SetBrush(wxBrush(tint(ink)));
++            gc.DrawEllipse(x - 2.8 + lean, y - 1.8, 1.9, 2.6);
++            gc.DrawEllipse(x + 1.8 + lean, y - 1.8, 1.9, 2.6);
++        }
++    }
++
++    void on_paint(wxPaintEvent &)
++    {
++        wxBufferedPaintDC dc(this);
++        const wxColour background = GetParent()->GetBackgroundColour();
++        dc.SetBackground(wxBrush(background));
++        dc.Clear();
++        auto gc = std::unique_ptr<wxGraphicsContext>(wxGraphicsContext::Create(dc));
++        if (!gc) return;
++        const auto size = GetClientSize();
++        const double scale = std::min(size.GetWidth() / 352.0, size.GetHeight() / 112.0);
++        if (scale <= 0) return;
++        gc->Translate((size.GetWidth() - 352 * scale) / 2, (size.GetHeight() - 112 * scale) / 2);
++        gc->Scale(scale, scale);
++        const bool dark = background.GetLuminance() < 0.5;
++        const auto elapsed = m_elapsed + (m_frames.IsRunning() ? Clock::now() - m_resumed : Clock::duration::zero());
++        const double phase = std::fmod(std::chrono::duration<double>(elapsed).count() / 12.0 + 0.18, 1.0);
++        draw_build_plate(*gc, dark);
++        draw_spinning(*gc, phase, dark);
++    }
++
++    wxTimer m_frames;
++    Clock::time_point m_resumed;
++    Clock::duration m_elapsed{};
++};
 +
 +class StreamSnapshot
 +{
@@ -28262,6 +28452,8 @@ index 0000000000000000000000000000000000000000..8c3d271261085403b51fdedd87988249
 +        m_time_value = add_metric(_L("Elapsed / estimated"), _L("Actual time since starting the print and the original slicer estimate."));
 +        m_commands_value = add_metric(_L("Commands acknowledged"), wxEmptyString);
 +        progress_layout->Add(metrics, 0, wxEXPAND | wxALL, margin);
++        m_silk = new SilkAnimation(m_progress_panel);
++        progress_layout->Add(m_silk, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, gap);
 +        m_progress_panel->SetSizer(progress_layout);
 +        layout->Add(m_progress_panel, 0, wxEXPAND | wxBOTTOM, gap);
 +
@@ -28302,6 +28494,8 @@ index 0000000000000000000000000000000000000000..8c3d271261085403b51fdedd87988249
 +        m_dialog.Bind(wxEVT_CLOSE_WINDOW, &Impl::on_window_close, this);
 +        m_dialog.Bind(wxEVT_SYS_COLOUR_CHANGED, [this](wxSysColourChangedEvent &event) {
 +            m_progress_panel->SetBackgroundColour(StateColor::darkModeColorFor(wxColour("#F8F8F8")));
++            m_silk->SetBackgroundColour(m_progress_panel->GetBackgroundColour());
++            m_silk->Refresh(false);
 +            event.Skip();
 +        });
 +        Bind(wxEVT_TIMER, &Impl::on_timer, this, m_timer.GetId());
@@ -28624,6 +28818,7 @@ index 0000000000000000000000000000000000000000..8c3d271261085403b51fdedd87988249
 +
 +    void on_timer(wxTimerEvent &)
 +    {
++        m_silk->set_playing(m_phase == Phase::Printing && m_dialog.IsShownOnScreen() && !m_counts->paused.load());
 +        if (ready(m_worker)) {
 +            try {
 +                const auto result = m_worker.get();
@@ -28750,6 +28945,7 @@ index 0000000000000000000000000000000000000000..8c3d271261085403b51fdedd87988249
 +    wxButton *m_buddy = nullptr;
 +    wxButton *m_close = nullptr;
 +    wxPanel *m_progress_panel = nullptr;
++    SilkAnimation *m_silk = nullptr;
 +    wxStaticText *m_link_status = nullptr;
 +    wxGauge *m_progress = nullptr;
 +    wxStaticText *m_percent = nullptr;
