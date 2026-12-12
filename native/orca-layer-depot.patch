@@ -28031,10 +28031,10 @@ index 0000000000000000000000000000000000000000..91c76e030d187b8e2955b2c9b64775ed
 +} // namespace Slic3r::GUI::LayerDepotMini
 diff --git a/src/slic3r/GUI/LayerDepotStreamDialog.cpp b/src/slic3r/GUI/LayerDepotStreamDialog.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..d2fb5e721529ef0857279a389784e5002dc2abfe
+index 0000000000000000000000000000000000000000..b4691e884349d61afbcb8ea6d6d2c1d7e8ffdae7
 --- /dev/null
 +++ b/src/slic3r/GUI/LayerDepotStreamDialog.cpp
-@@ -0,0 +1,932 @@
+@@ -0,0 +1,943 @@
 +#include "LayerDepotStreamDialog.hpp"
 +
 +#include "GUI.hpp"
@@ -28198,90 +28198,92 @@ index 0000000000000000000000000000000000000000..d2fb5e721529ef0857279a389784e500
 +private:
 +    static constexpr double tau = 6.283185307179586;
 +    static constexpr double center = 176.0;
-+    static constexpr double base = 88.0;
-+    static constexpr double radius = 60.0;
-+    static constexpr double depth = 12.0;
-+    static constexpr double pitch = 7.2;
++    static constexpr double rim_y = 40.0;
++    static constexpr double radius = 65.0;
++    static constexpr double depth = 18.0;
++    static constexpr double pitch = 8.2;
++    static constexpr double viewport_height = 112.0;
 +
-+    static wxPoint2DDouble silk_point(double turns)
++    static wxPoint2DDouble silk_point(double turn, double deposited)
 +    {
-+        const double angle = tau * turns;
-+        return {center + radius * std::cos(angle), base + depth * std::sin(angle) - pitch * turns};
++        const double angle = tau * turn;
++        return {center + radius * std::cos(angle), rim_y + depth * std::sin(angle) + pitch * (deposited - turn)};
 +    }
 +
-+    static void draw_build_plate(wxGraphicsContext &gc, bool dark)
++    static void draw_tower(wxGraphicsContext &gc, double deposited, const wxColour &background)
 +    {
-+        auto plate = gc.CreatePath();
-+        plate.MoveToPoint(81, 79);
-+        plate.AddLineToPoint(271, 79);
-+        plate.AddQuadCurveToPoint(279, 79, 284, 84);
-+        plate.AddLineToPoint(310, 102);
-+        plate.AddQuadCurveToPoint(319, 109, 307, 109);
-+        plate.AddLineToPoint(45, 109);
-+        plate.AddQuadCurveToPoint(33, 109, 42, 102);
-+        plate.AddLineToPoint(68, 84);
-+        plate.AddQuadCurveToPoint(73, 79, 81, 79);
-+        plate.CloseSubpath();
-+        gc.SetBrush(wxBrush(dark ? wxColour("#2B3D3C") : wxColour("#E4EEEA")));
-+        gc.SetPen(wxPen(dark ? wxColour("#415752") : wxColour("#C9DCD5")));
-+        gc.DrawPath(plate);
++        const double left = center - radius;
++        const double right = center + radius;
++        const bool dark = background.GetLuminance() < 0.5;
++        const wxColour shadow = dark ? wxColour("#284B49") : wxColour("#396A63");
++        const wxColour reflected = dark ? wxColour("#467B70") : wxColour("#629E8B");
++        const wxColour bright = dark ? wxColour("#A3D5B4") : wxColour("#C1E5C1");
 +
-+        gc.SetPen(wxPen(dark ? wxColour("#384C49") : wxColour("#D1E3DA")));
-+        for (double x = -4; x <= 4; ++x) gc.StrokeLine(center + 21 * x, 80, center + 29 * x, 108);
-+        gc.StrokeLine(64, 88, 288, 88);
-+        gc.StrokeLine(50, 98, 302, 98);
-+        gc.SetPen(*wxTRANSPARENT_PEN);
-+        gc.SetBrush(wxBrush(wxColour(19, 65, 55, dark ? 88 : 24)));
-+        gc.DrawEllipse(center - 70, 79, 140, 25);
-+    }
-+
-+    static void draw_spinning(wxGraphicsContext &gc, double phase, bool dark)
-+    {
-+        // Fade through the cleared plate between cylinders, with no jump at the loop boundary.
-+        const double fade = std::clamp(std::min(phase, 1.0 - phase) / 0.07, 0.0, 1.0);
-+        const auto tint = [fade](wxColour color, int alpha = 255) {
-+            return wxColour(color.Red(), color.Green(), color.Blue(), static_cast<unsigned char>(alpha * fade));
-+        };
-+        const double step = 14 * tau * phase;
-+        const double head_turn = 1.18 + 6.2 * phase + 0.024 * std::sin(step);
-+        const double spacing = 0.018 + 0.004 * std::sin(step + 0.8);
-+        const double deposited = head_turn - 6 * spacing - 0.035;
-+        const double rim = base - pitch * deposited;
-+        const wxColour thread = dark ? wxColour("#85D1B9") : wxColour("#3D9D86");
-+
++        // The rear half of the mouth sits behind the front wall of the cylinder.
 +        auto wall = gc.CreatePath();
-+        wall.MoveToPoint(center - radius, rim);
-+        wall.AddCurveToPoint(center - radius, rim - depth * 1.33, center + radius, rim - depth * 1.33, center + radius, rim);
-+        wall.AddLineToPoint(center + radius, base);
-+        wall.AddCurveToPoint(center + radius, base + depth * 1.33, center - radius, base + depth * 1.33, center - radius, base);
++        wall.MoveToPoint(left, rim_y);
++        wall.AddCurveToPoint(left, rim_y - depth * 1.33, right, rim_y - depth * 1.33, right, rim_y);
++        wall.AddLineToPoint(right, viewport_height);
++        wall.AddLineToPoint(left, viewport_height);
 +        wall.CloseSubpath();
 +        gc.SetPen(*wxTRANSPARENT_PEN);
-+        gc.SetBrush(gc.CreateLinearGradientBrush(center - radius, 0, center + radius, 0, tint(thread, 25), tint(thread, 90)));
++        wxGraphicsGradientStops wall_light(reflected, shadow);
++        wall_light.Add(bright, 0.27f);
++        wall_light.Add(reflected, 0.64f);
++        gc.SetBrush(gc.CreateLinearGradientBrush(left, 0, right, 0, wall_light));
 +        gc.FillPath(wall);
++        gc.SetBrush(gc.CreateLinearGradientBrush(0, rim_y - depth, 0, rim_y + depth,
++            dark ? wxColour("#1A3736") : wxColour("#376B65"), dark ? wxColour("#3D6359") : wxColour("#81AA93")));
++        gc.DrawEllipse(left + 4, rim_y - depth + 2.5, 2 * radius - 8, 2 * depth - 0.5);
 +
 +        auto front = gc.CreatePath();
 +        auto back = gc.CreatePath();
-+        for (int half_turn = 0; 0.5 * half_turn < deposited; ++half_turn) {
-+            auto &path = half_turn % 2 == 0 ? front : back;
-+            const double start = 0.5 * half_turn;
-+            const double end = std::min(start + 0.5, deposited);
-+            path.MoveToPoint(silk_point(start));
++        // Only the near side of older coils is visible. Keep drawing beyond
++        // the crop so that the tower can scroll indefinitely without a bottom.
++        const int first = static_cast<int>(std::floor(2 * (deposited - (viewport_height - rim_y + depth) / pitch - 1)));
++        for (int half_turn = first; 0.5 * half_turn < deposited; ++half_turn) {
++            const bool near = half_turn % 2 == 0;
++            auto &path = near ? front : back;
++            const double end = std::min(0.5 * (half_turn + 1), deposited);
++            const double start = near ? 0.5 * half_turn : std::max(0.5 * half_turn, deposited - 0.86);
++            if (start >= end) continue;
++            path.MoveToPoint(silk_point(start, deposited));
 +            constexpr int samples = 24;
 +            for (int sample = 1; sample <= samples; ++sample)
-+                path.AddLineToPoint(silk_point(start + (end - start) * sample / samples));
++                path.AddLineToPoint(silk_point(start + (end - start) * sample / samples, deposited));
 +        }
-+        gc.SetPen(gc.CreatePen(wxGraphicsPenInfo(tint(thread, 110)).Width(1.3).Cap(wxCAP_ROUND)));
-+        gc.StrokePath(back);
-+        gc.SetPen(gc.CreatePen(wxGraphicsPenInfo(tint(thread, 245)).Width(2.0).Cap(wxCAP_ROUND)));
-+        gc.StrokePath(front);
 +
-+        const auto tip = silk_point(deposited);
-+        const auto tail = silk_point(head_turn - 6 * spacing);
++        gc.SetPen(gc.CreatePen(wxGraphicsPenInfo(shadow).Width(6.8).Cap(wxCAP_ROUND)));
++        gc.StrokePath(back);
++        gc.SetPen(gc.CreatePen(wxGraphicsPenInfo(reflected).Width(4.8).Cap(wxCAP_ROUND)));
++        gc.StrokePath(back);
++
++        // Each deposited strand has a shadowed underside, a curved body and
++        // a finer sheen offset toward the light.
++        gc.SetPen(gc.CreatePen(wxGraphicsPenInfo(shadow).Width(8.0).Cap(wxCAP_ROUND)));
++        gc.StrokePath(front);
++        gc.SetPen(gc.CreatePen(wxGraphicsPenInfo(bright).Width(6.35).Cap(wxCAP_ROUND).LinearGradient(left, 0, right, 0, wall_light)));
++        gc.StrokePath(front);
++        wxGraphicsGradientStops sheen(wxColour(216, 246, 228, 58), wxColour(216, 246, 228, 18));
++        sheen.Add(wxColour(241, 255, 222, 205), 0.30f);
++        sheen.Add(wxColour(222, 250, 225, 102), 0.63f);
++        gc.PushState();
++        gc.Translate(0, -1.5);
++        gc.SetPen(gc.CreatePen(wxGraphicsPenInfo(wxColour(241, 255, 222, 175)).Width(1.25).Cap(wxCAP_ROUND).LinearGradient(left, 0, right, 0, sheen)));
++        gc.StrokePath(front);
++        gc.PopState();
++    }
++
++    static void draw_spinner(wxGraphicsContext &gc, double head_turn, double deposited, double spacing, double step)
++    {
++        const auto tip = silk_point(deposited, deposited);
++        const auto tail = silk_point(head_turn - 6 * spacing, deposited);
++        gc.SetPen(gc.CreatePen(wxGraphicsPenInfo(wxColour("#C9EAC4")).Width(2.0).Cap(wxCAP_ROUND)));
 +        gc.StrokeLine(tip.m_x, tip.m_y, tail.m_x, tail.m_y - 2);
 +
 +        const wxColour ink("#1B4035");
 +        for (int segment = 6; segment >= 0; --segment) {
-+            const auto point = silk_point(head_turn - segment * spacing);
++            const auto point = silk_point(head_turn - segment * spacing, deposited);
 +            const double travel = std::sin(step - 0.75 * segment);
 +            const double y = point.m_y - 4.5 - (segment == 0 ? 0.0 : 4.0 * std::max(0.0, travel));
 +            const double x = point.m_x;
@@ -28289,13 +28291,13 @@ index 0000000000000000000000000000000000000000..d2fb5e721529ef0857279a389784e500
 +            const wxColour body = segment == 0 ? wxColour("#E2EF9F") :
 +                (segment % 2 == 0 ? wxColour("#B7DB83") : wxColour("#95C879"));
 +
-+            gc.SetPen(gc.CreatePen(wxGraphicsPenInfo(tint(ink)).Width(1.15).Cap(wxCAP_ROUND)));
++            gc.SetPen(gc.CreatePen(wxGraphicsPenInfo(ink).Width(1.15).Cap(wxCAP_ROUND)));
 +            gc.StrokeLine(x - 1, y + 4, x - 2.5 + travel, y + 7);
-+            gc.SetBrush(wxBrush(tint(body)));
++            gc.SetBrush(gc.CreateLinearGradientBrush(x, y - size, x, y + size, body, body.ChangeLightness(72)));
 +            gc.DrawEllipse(x - size, y - size * 0.86, 2 * size, 1.72 * size);
 +            if (segment != 0) {
 +                gc.SetPen(*wxTRANSPARENT_PEN);
-+                gc.SetBrush(wxBrush(tint(wxColour("#F8FFD6"), 148)));
++                gc.SetBrush(wxBrush(wxColour(248, 255, 214, 148)));
 +                gc.DrawEllipse(x - 2.8, y - 3.1, 3.0, 1.6);
 +                continue;
 +            }
@@ -28308,7 +28310,7 @@ index 0000000000000000000000000000000000000000..d2fb5e721529ef0857279a389784e500
 +            antennae.AddQuadCurveToPoint(x + 2.8 + lean, y - 12.3, x + 5.4 + lean, y - 13.2);
 +            gc.StrokePath(antennae);
 +            gc.SetPen(*wxTRANSPARENT_PEN);
-+            gc.SetBrush(wxBrush(tint(ink)));
++            gc.SetBrush(wxBrush(ink));
 +            gc.DrawEllipse(x - 2.8 + lean, y - 1.8, 1.9, 2.6);
 +            gc.DrawEllipse(x + 1.8 + lean, y - 1.8, 1.9, 2.6);
 +        }
@@ -28323,15 +28325,24 @@ index 0000000000000000000000000000000000000000..d2fb5e721529ef0857279a389784e500
 +        auto gc = std::unique_ptr<wxGraphicsContext>(wxGraphicsContext::Create(dc));
 +        if (!gc) return;
 +        const auto size = GetClientSize();
-+        const double scale = std::min(size.GetWidth() / 352.0, size.GetHeight() / 112.0);
++        const double scale = std::min(size.GetWidth() / 352.0, size.GetHeight() / viewport_height);
 +        if (scale <= 0) return;
-+        gc->Translate((size.GetWidth() - 352 * scale) / 2, (size.GetHeight() - 112 * scale) / 2);
++        gc->Translate((size.GetWidth() - 352 * scale) / 2, (size.GetHeight() - viewport_height * scale) / 2);
 +        gc->Scale(scale, scale);
-+        const bool dark = background.GetLuminance() < 0.5;
 +        const auto elapsed = m_elapsed + (m_frames.IsRunning() ? Clock::now() - m_resumed : Clock::duration::zero());
-+        const double phase = std::fmod(std::chrono::duration<double>(elapsed).count() / 12.0 + 0.18, 1.0);
-+        draw_build_plate(*gc, dark);
-+        draw_spinning(*gc, phase, dark);
++        // Whole turns cancel out in the rim-relative projection, so there
++        // is no visual reset as newly deposited silk pushes old coils down.
++        const double phase = std::fmod(std::chrono::duration<double>(elapsed).count() / 2.15 + 0.28, 1.0);
++        const double step = 3 * tau * phase;
++        const double head_turn = phase + 0.015 * std::sin(step);
++        const double spacing = 0.018 + 0.004 * std::sin(step + 0.8);
++        const double deposited = head_turn - 6 * spacing - 0.028;
++        draw_tower(*gc, deposited, background);
++        draw_spinner(*gc, head_turn, deposited, spacing, step);
++        gc->SetPen(*wxTRANSPARENT_PEN);
++        gc->SetBrush(gc->CreateLinearGradientBrush(0, viewport_height - 9, 0, viewport_height,
++            wxColour(background.Red(), background.Green(), background.Blue(), 0), background));
++        gc->DrawRectangle(center - radius - 5, viewport_height - 9, 2 * radius + 10, 9);
 +    }
 +
 +    wxTimer m_frames;
