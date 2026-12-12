@@ -28031,7 +28031,7 @@ index 0000000000000000000000000000000000000000..91c76e030d187b8e2955b2c9b64775ed
 +} // namespace Slic3r::GUI::LayerDepotMini
 diff --git a/src/slic3r/GUI/LayerDepotStreamDialog.cpp b/src/slic3r/GUI/LayerDepotStreamDialog.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..76a118a22b16fd47ccc7c845061de6af0af8ec7d
+index 0000000000000000000000000000000000000000..e095ca783c2d37303b16fc7007a1a1a96058ea4c
 --- /dev/null
 +++ b/src/slic3r/GUI/LayerDepotStreamDialog.cpp
 @@ -0,0 +1,1009 @@
@@ -28240,9 +28240,9 @@ index 0000000000000000000000000000000000000000..76a118a22b16fd47ccc7c845061de6af
 +        const double left = center - radius;
 +        const double right = center + radius;
 +        const bool dark = background.GetLuminance() < 0.5;
-+        const wxColour shadow = dark ? wxColour("#284B49") : wxColour("#396A63");
-+        const wxColour reflected = dark ? wxColour("#467B70") : wxColour("#629E8B");
-+        const wxColour bright = dark ? wxColour("#A3D5B4") : wxColour("#C1E5C1");
++        const wxColour shadow = dark ? wxColour("#515761") : wxColour("#747983");
++        const wxColour reflected = dark ? wxColour("#969DA7") : wxColour("#AEB4BE");
++        const wxColour bright = dark ? wxColour("#E5EAF0") : wxColour("#F4F6F9");
 +
 +        // The rear half of the mouth sits behind the front wall of the cylinder.
 +        auto wall = gc.CreatePath();
@@ -28258,7 +28258,7 @@ index 0000000000000000000000000000000000000000..76a118a22b16fd47ccc7c845061de6af
 +        gc.SetBrush(gc.CreateLinearGradientBrush(left, 0, right, 0, wall_light));
 +        gc.FillPath(wall);
 +        gc.SetBrush(gc.CreateLinearGradientBrush(0, rim_y - depth, 0, rim_y + depth,
-+            dark ? wxColour("#1A3736") : wxColour("#376B65"), dark ? wxColour("#3D6359") : wxColour("#81AA93")));
++            dark ? wxColour("#30343D") : wxColour("#626976"), dark ? wxColour("#626974") : wxColour("#B1B8C3")));
 +        gc.DrawEllipse(left + 4, rim_y - depth + 2.5, 2 * radius - 8, 2 * depth - 0.5);
 +
 +        auto front = gc.CreatePath();
@@ -28289,12 +28289,12 @@ index 0000000000000000000000000000000000000000..76a118a22b16fd47ccc7c845061de6af
 +        gc.StrokePath(front);
 +        gc.SetPen(gc.CreatePen(wxGraphicsPenInfo(bright).Width(6.35).Cap(wxCAP_ROUND).LinearGradient(left, 0, right, 0, wall_light)));
 +        gc.StrokePath(front);
-+        wxGraphicsGradientStops sheen(wxColour(216, 246, 228, 58), wxColour(216, 246, 228, 18));
-+        sheen.Add(wxColour(241, 255, 222, 205), 0.30f);
-+        sheen.Add(wxColour(222, 250, 225, 102), 0.63f);
++        wxGraphicsGradientStops sheen(wxColour(229, 235, 243, 58), wxColour(229, 235, 243, 18));
++        sheen.Add(wxColour(255, 255, 255, 205), 0.30f);
++        sheen.Add(wxColour(245, 248, 252, 102), 0.63f);
 +        gc.PushState();
 +        gc.Translate(0, -1.5);
-+        gc.SetPen(gc.CreatePen(wxGraphicsPenInfo(wxColour(241, 255, 222, 175)).Width(1.25).Cap(wxCAP_ROUND).LinearGradient(left, 0, right, 0, sheen)));
++        gc.SetPen(gc.CreatePen(wxGraphicsPenInfo(wxColour(255, 255, 255, 175)).Width(1.25).Cap(wxCAP_ROUND).LinearGradient(left, 0, right, 0, sheen)));
 +        gc.StrokePath(front);
 +        gc.PopState();
 +    }
@@ -28303,7 +28303,7 @@ index 0000000000000000000000000000000000000000..76a118a22b16fd47ccc7c845061de6af
 +    {
 +        const auto tip = silk_point(deposited, deposited);
 +        const auto tail = silk_point(head_turn - 6 * spacing, deposited);
-+        gc.SetPen(gc.CreatePen(wxGraphicsPenInfo(wxColour("#C9EAC4")).Width(2.0).Cap(wxCAP_ROUND)));
++        gc.SetPen(gc.CreatePen(wxGraphicsPenInfo(wxColour("#E2E6EC")).Width(2.0).Cap(wxCAP_ROUND)));
 +        gc.StrokeLine(tip.m_x, tip.m_y, tail.m_x, tail.m_y - 2);
 +
 +        const wxColour ink("#1B4035");
