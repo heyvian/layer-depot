@@ -2,7 +2,7 @@
 
 The native preview builds OrcaSlicer v2.5.3 at commit `40c05129f566f3aef354ef4f9a6b3761fc678365` with the changes in `orca-layer-depot.patch`. The Windows x64 build uses Visual Studio's clang-cl, CMake 4.3.0 and Ninja 1.13.2.
 
-Run **Build the native Layer Depot preview** in GitHub Actions. A successful run produces the `Layer-Depot-Native-0.3.12-Windows-x64.zip` archive. Extract it and open **Layer Depot.exe** from the top-level folder. Prepare, Preview, Design and printing run in the Layer Depot window. The version folder includes the upstream license, the source patch and exact build provenance.
+Run **Build the native Layer Depot preview** in GitHub Actions. A successful run produces the `Layer-Depot-Native-0.3.13-Windows-x64.zip` archive. Extract it and open **Layer Depot.exe** from the top-level folder. Prepare, Preview, Design and printing run in the Layer Depot window. The version folder includes the upstream license, the source patch and exact build provenance.
 
 ## Prusa MINI and MINI+ process presets
 
@@ -80,4 +80,4 @@ The launcher links its checked-in Windows icon resource. After changing `assets/
 
 The upstream compatibility workflow compiles the portable MINI serial and Design code against the latest stable Orca source. Its fixtures inspect generated XYZ and extrusion moves and validate that a textured tilted tube passes the serial streamer's G-code preflight.
 
-Select **Publish the tested native ZIP as a GitHub preview release** when dispatching the workflow to publish the verified archive as `native-v0.3.12` and make it the current GitHub download. The native launcher checks `native-v` releases, verifies the ZIP's GitHub SHA-256 digest, and stages the newer version directory. Use **Restart to update** in the app once it is ready, or open **Layer Depot.exe** again to start the staged version.
+Select **Publish the tested native ZIP as a GitHub preview release** when dispatching the workflow to publish the verified archive as `native-v0.3.13` and make it the current GitHub download. The native launcher checks `native-v` releases, verifies the ZIP's GitHub SHA-256 digest, and stages the newer version directory. Use **Restart to update** in the app once it is ready, or open **Layer Depot.exe** again to start the staged version.

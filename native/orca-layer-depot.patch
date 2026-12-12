@@ -28031,10 +28031,10 @@ index 0000000000000000000000000000000000000000..91c76e030d187b8e2955b2c9b64775ed
 +} // namespace Slic3r::GUI::LayerDepotMini
 diff --git a/src/slic3r/GUI/LayerDepotStreamDialog.cpp b/src/slic3r/GUI/LayerDepotStreamDialog.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..e8b649d1183c3bfb405dc27de4bfbcc89d7f757c
+index 0000000000000000000000000000000000000000..76a118a22b16fd47ccc7c845061de6af0af8ec7d
 --- /dev/null
 +++ b/src/slic3r/GUI/LayerDepotStreamDialog.cpp
-@@ -0,0 +1,1008 @@
+@@ -0,0 +1,1009 @@
 +#include "LayerDepotStreamDialog.hpp"
 +
 +#include "GUI.hpp"
@@ -28221,6 +28221,7 @@ index 0000000000000000000000000000000000000000..e8b649d1183c3bfb405dc27de4bfbcc8
 +
 +private:
 +    static constexpr double tau = 6.283185307179586;
++    static constexpr double seconds_per_turn = 6.45;
 +    static constexpr double center = 176.0;
 +    static constexpr double rim_y = 40.0;
 +    static constexpr double radius = 65.0;
@@ -28356,7 +28357,7 @@ index 0000000000000000000000000000000000000000..e8b649d1183c3bfb405dc27de4bfbcc8
 +        const auto elapsed = m_elapsed + (m_frames.IsRunning() ? Clock::now() - m_resumed : Clock::duration::zero());
 +        // Whole turns cancel out in the rim-relative projection, so there
 +        // is no visual reset as newly deposited silk pushes old coils down.
-+        const double phase = std::fmod(std::chrono::duration<double>(elapsed).count() / 2.15 + 0.28, 1.0);
++        const double phase = std::fmod(std::chrono::duration<double>(elapsed).count() / seconds_per_turn + 0.28, 1.0);
 +        const double step = 3 * tau * phase;
 +        const double head_turn = phase + 0.015 * std::sin(step);
 +        const double spacing = 0.018 + 0.004 * std::sin(step + 0.8);
