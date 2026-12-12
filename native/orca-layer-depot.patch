@@ -28031,10 +28031,10 @@ index 0000000000000000000000000000000000000000..91c76e030d187b8e2955b2c9b64775ed
 +} // namespace Slic3r::GUI::LayerDepotMini
 diff --git a/src/slic3r/GUI/LayerDepotStreamDialog.cpp b/src/slic3r/GUI/LayerDepotStreamDialog.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..e095ca783c2d37303b16fc7007a1a1a96058ea4c
+index 0000000000000000000000000000000000000000..0d7a837bb6677f0baf8d015dffc9aa88074c49b1
 --- /dev/null
 +++ b/src/slic3r/GUI/LayerDepotStreamDialog.cpp
-@@ -0,0 +1,1009 @@
+@@ -0,0 +1,1034 @@
 +#include "LayerDepotStreamDialog.hpp"
 +
 +#include "GUI.hpp"
@@ -28313,13 +28313,38 @@ index 0000000000000000000000000000000000000000..e095ca783c2d37303b16fc7007a1a1a9
 +            const double y = point.m_y - 4.5 - (segment == 0 ? 0.0 : 4.0 * std::max(0.0, travel));
 +            const double x = point.m_x;
 +            const double size = segment == 0 ? 8.4 : 6.6 - 0.3 * segment;
++            const double height = size * 0.86;
 +            const wxColour body = segment == 0 ? wxColour("#E2EF9F") :
 +                (segment % 2 == 0 ? wxColour("#B7DB83") : wxColour("#95C879"));
 +
++            gc.SetPen(*wxTRANSPARENT_PEN);
++            gc.SetBrush(wxBrush(wxColour(27, 43, 35, 45)));
++            gc.DrawEllipse(x - size * 0.72, point.m_y - 0.4, size * 1.44, 2.4);
 +            gc.SetPen(gc.CreatePen(wxGraphicsPenInfo(ink).Width(1.15).Cap(wxCAP_ROUND)));
 +            gc.StrokeLine(x - 1, y + 4, x - 2.5 + travel, y + 7);
-+            gc.SetBrush(gc.CreateLinearGradientBrush(x, y - size, x, y + size, body, body.ChangeLightness(72)));
-+            gc.DrawEllipse(x - size, y - size * 0.86, 2 * size, 1.72 * size);
++
++            auto wisps = gc.CreatePath();
++            constexpr int fibers = 9;
++            for (int fiber = 0; fiber < fibers; ++fiber) {
++                const double angle = -2.95 + 2.7 * fiber / (fibers - 1);
++                const double across = std::cos(angle);
++                const double up = std::sin(angle);
++                const double length = 1.8 + 0.55 * std::sin(2.6 * fiber + 0.9 * segment);
++                const double wisp_x = x + (size - 0.25) * across;
++                const double wisp_y = y + (height - 0.25) * up;
++                wisps.MoveToPoint(wisp_x, wisp_y);
++                wisps.AddQuadCurveToPoint(wisp_x + across * length * 0.6, wisp_y + up * length * 0.6,
++                    wisp_x + across * length + 0.45 * travel, wisp_y + up * length);
++            }
++            gc.SetPen(gc.CreatePen(wxGraphicsPenInfo(wxColour(116, 141, 75, 178)).Width(0.75).Cap(wxCAP_ROUND)));
++            gc.StrokePath(wisps);
++
++            wxGraphicsGradientStops coat(body.ChangeLightness(148), body.ChangeLightness(62));
++            coat.Add(body.ChangeLightness(115), 0.38f);
++            coat.Add(body, 0.68f);
++            gc.SetBrush(gc.CreateRadialGradientBrush(x - size * 0.28, y - height * 0.36, x, y, size * 1.02, coat));
++            gc.SetPen(gc.CreatePen(wxGraphicsPenInfo(wxColour(27, 64, 53, 185)).Width(0.87).Cap(wxCAP_ROUND)));
++            gc.DrawEllipse(x - size, y - height, 2 * size, 2 * height);
 +            if (segment != 0) {
 +                gc.SetPen(*wxTRANSPARENT_PEN);
 +                gc.SetBrush(wxBrush(wxColour(248, 255, 214, 148)));

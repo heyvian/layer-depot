@@ -351,7 +351,7 @@ jobs:
             cat > "$notes" <<EOF
           Layer Depot is one native Windows slicer built from OrcaSlicer $ORCA_TAG. Extract the full ZIP and open **Layer Depot.exe** for Prepare, Preview, USB streaming and Design in the same window.
 
-          - In **Stream to Printer**, the caterpillar lays silvery-white coils and circles the tower at one-third of its previous speed. The view follows the top as older coils scroll down and out of sight. The animation pauses when the print pauses or the dialog is hidden.
+          - In **Stream to Printer**, the caterpillar has rounder shading and a fine fringe of fuzz. It lays silvery-white coils and circles the tower at one-third of its previous speed. The view follows the top as older coils scroll down and out of sight. The animation pauses when the print pauses or the dialog is hidden.
           - **Time remaining** shows the slicer estimate minus active print time. **Estimated finish** shows the projected finish in the computer's local time and adds the date for prints extending beyond today.
           - **Stream to Printer** shows percentage streamed, current and total layers, elapsed minutes against the original slicer estimate, and the acknowledged command count.
           - Keep editing, slicing and previewing while a USB job runs. Use **Hide** on the stream window, then reopen it from **View → USB Print Status** to check progress or stop the print.
