@@ -204,7 +204,7 @@ int main(int argc, char **argv)
 
     std::cerr << "print speed overrides preserve first-layer speed and numbered job progress\n";
     const auto speed_job = file("print-speed.gcode",
-        "G28\n; CHANGE_LAYER\nG1 X2\nG1 X3\n; CHANGE_LAYER\nG1 X4\nG1 X5\nG1 X6\nG1 X7\nG1 X8\n");
+        "G28\n; CHANGE_LAYER\nG1 X2\nG1 X3\n; CHANGE_LAYER\nG1 X4\nG1 X5\nG1 X6\nG1 X7\nG1 X8\nG1 X9\nG1 X10\n");
     {
         auto port = std::make_unique<Fake>();
         auto *fake = port.get();
@@ -217,8 +217,12 @@ int main(int argc, char **argv)
             if (progress.acknowledged == 5 && progress.speed == PrintSpeed::sport)
                 requested = PrintSpeed::turbo;
             if (progress.acknowledged == 6 && progress.speed == PrintSpeed::turbo)
+                requested = PrintSpeed::quiet;
+            if (progress.acknowledged == 7 && progress.speed == PrintSpeed::quiet)
+                requested = PrintSpeed::careful;
+            if (progress.acknowledged == 8 && progress.speed == PrintSpeed::careful)
                 requested = PrintSpeed::standard;
-            if (progress.acknowledged == 7 && progress.speed == PrintSpeed::standard)
+            if (progress.acknowledged == 9 && progress.speed == PrintSpeed::standard)
                 requested = PrintSpeed::sport;
         };
         Session printer(std::move(port), std::move(callbacks));
@@ -229,8 +233,9 @@ int main(int argc, char **argv)
             commands.push_back(line.substr(0, line.find('*')));
         assert((commands == std::vector<std::string>{
             "M115", "N0 M110 N0", "M220 S100", "N1 G28", "N2 G1 X2", "N3 G1 X3", "N4 G1 X4", "M220 S115",
-            "N5 G1 X5", "M220 S130", "N6 G1 X6", "M220 S100", "N7 G1 X7", "M220 S115", "N8 G1 X8", "N9 M400", "M220 S100"}));
-        assert(updates.size() == 13 && updates.back().acknowledged == 8 && updates.back().commands == 8);
+            "N5 G1 X5", "M220 S130", "N6 G1 X6", "M220 S75", "N7 G1 X7", "M220 S50", "N8 G1 X8", "M220 S100",
+            "N9 G1 X9", "M220 S115", "N10 G1 X10", "N11 M400", "M220 S100"}));
+        assert(updates.size() == 17 && updates.back().acknowledged == 10 && updates.back().commands == 10);
         assert(updates[4].speed == PrintSpeed::standard && updates[5].speed == PrintSpeed::sport);
     }
     {
@@ -251,6 +256,87 @@ int main(int argc, char **argv)
         assert(fake->dead && std::count(fake->sent.begin(), fake->sent.end(), "M220 S100") == 2);
         assert(std::none_of(fake->sent.begin(), fake->sent.end(), [](const std::string &line) {
             return line.rfind("N5 ", 0) == 0;
+        }));
+    }
+
+    std::cerr << "part cooling control preserves file numbering, other fans, and the latest slicer PWM\n";
+    const auto fan_job = file("part-fan.gcode", "G28\n; CHANGE_LAYER\nM107\nG1 X2\n; CHANGE_LAYER\nG1 X3\n"
+        "M106 S51\nM106 P1 S77\nM106 S64 P0\nM107 P1\nM107 P0\nM106P0S102.5\n"
+        "G1 X4\nM106 S153\nG1 X5\nM107\nM106 P0 S200\n");
+    {
+        auto port = std::make_unique<Fake>();
+        auto *fake = port.get();
+        fake->answer = [](Fake &self, const auto &line) { self.ack(line); };
+        std::atomic<int> requested{50};
+        std::vector<PrintProgress> updates;
+        Callbacks callbacks;
+        callbacks.progress = [&](const PrintProgress &progress) {
+            assert(progress.commands == 15 && progress.speed == PrintSpeed::standard);
+            updates.push_back(progress);
+            if (progress.acknowledged == 10 && progress.fan_percent == 50) requested = -1;
+            if (progress.acknowledged == 12 && progress.fan_percent == -1) requested = 0;
+        };
+        Session printer(std::move(port), std::move(callbacks));
+        printer.identify();
+        assert(printer.print(fan_job, nullptr, nullptr, &requested) == PrintResult::completed);
+        std::vector<std::string> commands;
+        std::size_t number = 0;
+        for (const auto &line : fake->sent) {
+            const auto star = line.find('*');
+            const auto command = line.substr(0, star);
+            commands.push_back(command);
+            if (star == std::string::npos) continue;
+            assert(command.rfind("N" + std::to_string(number++) + " ", 0) == 0);
+            unsigned crc = 0;
+            for (const unsigned char byte : command) crc ^= byte;
+            assert(line.substr(star + 1) == std::to_string(crc));
+        }
+        assert(number == 17);
+        assert((commands == std::vector<std::string>{
+            "M115", "N0 M110 N0", "N1 G28", "N2 M107", "N3 G1 X2", "N4 G1 X3", "M106 P0 S128", "N5 M106 P0 S128",
+            "N6 M106 P1 S77", "N7 M106 P0 S128", "N8 M107 P1", "N9 M106 P0 S128", "N10 M106 P0 S128", "M106 P0 S102.5",
+            "N11 G1 X4", "N12 M106 S153", "M106 P0 S0", "N13 G1 X5", "N14 M106 P0 S0", "N15 M106 P0 S0", "N16 M400", "M106 P0 S200"}));
+        assert(updates.size() == 20 && updates.back().acknowledged == 15);
+        assert(updates[4].fan_percent == -1 && updates[5].fan_percent == 50);
+        assert(updates[updates.size() - 2].fan_percent == 0 && updates.back().fan_percent == -1);
+    }
+
+    std::cerr << "paused fan changes use the latest value and stopping turns the fan off\n";
+    {
+        auto port = std::make_unique<Fake>();
+        auto *fake = port.get();
+        std::atomic<int> requested{50};
+        std::atomic<bool> stop{false};
+        std::promise<void> paused;
+        auto waiting = paused.get_future();
+        fake->answer = [&](Fake &self, const auto &line) {
+            if (line.rfind("N4 ", 0) == 0) self.reply("ok N4\n// action:pause\n");
+            else if (line == "M106 P0 S191") stop = true;
+            else if (line == "M604") self.reply("ok\n// action:cancel\n");
+            else if (line.rfind("M118 ", 0) == 0) self.reply(line.substr(5) + "\nok\n");
+            else if (line == "M105") self.reply("ok T:210.0 /0.0 B:58.0 /0.0\n");
+            else self.ack(line);
+        };
+        Callbacks callbacks;
+        callbacks.paused = [&](bool value) { if (value) paused.set_value(); };
+        callbacks.progress = [](const PrintProgress &progress) { assert(progress.fan_percent == -1); };
+        Session printer(std::move(port), std::move(callbacks));
+        printer.identify();
+        auto printing = std::async(std::launch::async, [&] { return printer.print(fan_job, &stop, nullptr, &requested); });
+        assert(waiting.wait_for(2s) == std::future_status::ready);
+        requested = 75;
+        assert(printing.wait_for(20ms) == std::future_status::timeout);
+        {
+            std::lock_guard access(fake->lock);
+            assert(fake->sent.back().rfind("N4 ", 0) == 0);
+        }
+        fake->reply("// action:resume\n");
+        assert(printing.wait_for(2s) == std::future_status::ready);
+        assert(printing.get() == PrintResult::stopped && fake->dead);
+        assert(std::count(fake->sent.begin(), fake->sent.end(), "M107") == 1);
+        assert(std::count(fake->sent.begin(), fake->sent.end(), "M106 P0 S191") == 1);
+        assert(std::none_of(fake->sent.begin(), fake->sent.end(), [](const std::string &line) {
+            return line == "M106 P0 S128" || line.rfind("N5 ", 0) == 0;
         }));
     }
 

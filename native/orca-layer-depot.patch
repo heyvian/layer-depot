@@ -26397,10 +26397,10 @@ index 0000000000000000000000000000000000000000..cca714ed608da7fb644539eb5fe8bd22
 +} // namespace Slic3r::GUI::LayerDepotLiveDraw
 diff --git a/src/slic3r/GUI/LayerDepotMiniSerial.cpp b/src/slic3r/GUI/LayerDepotMiniSerial.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..94dc87b10b651a188732202dc21cf7652b03406b
+index 0000000000000000000000000000000000000000..435a114fa7494525c2069a9e598ee5e6ac215282
 --- /dev/null
 +++ b/src/slic3r/GUI/LayerDepotMiniSerial.cpp
-@@ -0,0 +1,1600 @@
+@@ -0,0 +1,1653 @@
 +#include "LayerDepotMiniSerial.hpp"
 +
 +#ifdef SLIC3R_CURRENTLY_COMPILING_GUI_MODULE
@@ -26533,6 +26533,31 @@ index 0000000000000000000000000000000000000000..94dc87b10b651a188732202dc21cf765
 +    static const std::regex requirement(R"gcode(^M[ \t]*862\.6[ \t]*P[ \t]*"Input shaper"$)gcode", std::regex::icase);
 +    return std::regex_match(command.begin(), command.end(), requirement);
 +}
++
++std::optional<std::string_view> programmed_part_fan(std::string_view command)
++{
++    if (!starts_with(command, "M")) return {};
++    const auto body = trim(command.substr(1));
++    const auto first_parameter = body.find_first_not_of("0123456789");
++    const auto opcode = parse_number(body.substr(0, first_parameter));
++    const auto parameters = trim(body.substr(first_parameter == std::string_view::npos ? body.size() : first_parameter));
++
++    if (opcode == 107) {
++        static const std::regex fan_off(R"(^(?:P[ \t]*0+)?$)");
++        if (std::regex_match(parameters.begin(), parameters.end(), fan_off)) return "0";
++    } else if (opcode == 106) {
++        // Match explicit slicer PWM and only the default fan or P0. Keep the
++        // original PWM spelling when restoring it for different Buddy versions.
++        static const std::regex fan_speed(R"(^(?:P[ \t]*0+[ \t]*)?S[ \t]*([+-]?[0-9]{1,3}(?:\.[0-9]{1,6})?)(?:[ \t]*P[ \t]*0+)?$)");
++        std::match_results<std::string_view::const_iterator> match;
++        if (std::regex_match(parameters.begin(), parameters.end(), match, fan_speed))
++            return parameters.substr(static_cast<std::size_t>(match.position(1)), static_cast<std::size_t>(match.length(1)));
++    }
++    return {};
++}
++
++std::string part_fan_command(std::string_view pwm) { return "M106 P0 S" + std::string(pwm); }
++std::string part_fan_pwm(int percent) { return std::to_string((percent * 255 + 50) / 100); }
 +
 +struct Frame {
 +    std::string command;
@@ -27002,7 +27027,7 @@ index 0000000000000000000000000000000000000000..94dc87b10b651a188732202dc21cf765
 +    }
 +
 +    PrintResult print(const std::filesystem::path &path, const std::atomic<bool> *stop_requested,
-+                      const std::atomic<PrintSpeed> *speed_requested)
++                      const std::atomic<PrintSpeed> *speed_requested, const std::atomic<int> *fan_requested)
 +    {
 +        auto operation = begin_operation();
 +        check_open();
@@ -27029,6 +27054,7 @@ index 0000000000000000000000000000000000000000..94dc87b10b651a188732202dc21cf765
 +            progress(status);
 +            GcodeReader reader(input);
 +            std::size_t next_number = 1;
++            std::string programmed_fan_pwm = "0";
 +            PrintTimeMarkers time_markers;
 +            bool can_poll_time = true;
 +            auto next_time_poll = Clock::now();
@@ -27045,7 +27071,23 @@ index 0000000000000000000000000000000000000000..94dc87b10b651a188732202dc21cf765
 +                        progress(status);
 +                    }
 +                }
-+                send_numbered(*frame, {}, Reply::numbered, stop_requested);
++                if (fan_requested && status.layer >= 2 && fan_requested->load(std::memory_order_relaxed) != status.fan_percent) {
++                    await_resume(stop_requested);
++                    const auto requested = fan_requested->load(std::memory_order_relaxed);
++                    if (requested != status.fan_percent && requested >= -1 && requested <= 100) {
++                        set_print_fan(requested < 0 ? programmed_fan_pwm : part_fan_pwm(requested), stop_requested);
++                        status.fan_percent = requested;
++                        progress(status);
++                    }
++                }
++                const auto fan_pwm = fan_requested ? programmed_part_fan(frame->command) : std::nullopt;
++                if (fan_pwm && status.fan_percent >= 0) {
++                    const auto overridden = make_frame(part_fan_command(part_fan_pwm(status.fan_percent)), frame->number, 0);
++                    send_numbered(overridden, {}, Reply::numbered, stop_requested);
++                } else {
++                    send_numbered(*frame, {}, Reply::numbered, stop_requested);
++                }
++                if (fan_pwm) programmed_fan_pwm = *fan_pwm;
 +                next_number = frame->number + 1;
 +                status.acknowledged = frame->number;
 +                status.layer = reader.layer();
@@ -27069,6 +27111,11 @@ index 0000000000000000000000000000000000000000..94dc87b10b651a188732202dc21cf765
 +            send_numbered(make_frame("M400", next_number, 0), {}, Reply::numbered, stop_requested);
 +            if (reset_speed)
 +                set_print_speed(PrintSpeed::standard, stop_requested);
++            if (status.fan_percent >= 0) {
++                set_print_fan(programmed_fan_pwm, stop_requested);
++                status.fan_percent = -1;
++                progress(status);
++            }
 +            check_open();
 +        } catch (const PrintStopRequested &) {
 +            finish_print_state();
@@ -27326,6 +27373,12 @@ index 0000000000000000000000000000000000000000..94dc87b10b651a188732202dc21cf765
 +        await_resume(stop_requested);
 +        exchange("M220 S" + std::to_string(static_cast<int>(speed)), {}, command_timeout,
 +                 Reply::ordinary, stop_requested);
++    }
++
++    void set_print_fan(std::string_view pwm, const std::atomic<bool> *stop_requested)
++    {
++        await_resume(stop_requested);
++        exchange(part_fan_command(pwm), {}, command_timeout, Reply::ordinary, stop_requested);
 +    }
 +
 +    void stop_print(bool reset_speed)
@@ -27763,9 +27816,9 @@ index 0000000000000000000000000000000000000000..94dc87b10b651a188732202dc21cf765
 +
 +std::string Session::identify() { return m_impl->identify(); }
 +PrintResult Session::print(const std::filesystem::path &path, const std::atomic<bool> *stop_requested,
-+                           const std::atomic<PrintSpeed> *speed_requested)
++                           const std::atomic<PrintSpeed> *speed_requested, const std::atomic<int> *fan_requested)
 +{
-+    return m_impl->print(path, stop_requested, speed_requested);
++    return m_impl->print(path, stop_requested, speed_requested, fan_requested);
 +}
 +std::optional<LiveTemperatures> Session::live_temperatures() const { return m_impl->live_temperatures(); }
 +void Session::poll_live_temperatures() { m_impl->poll_live_temperatures(); }
@@ -28003,10 +28056,10 @@ index 0000000000000000000000000000000000000000..94dc87b10b651a188732202dc21cf765
 +} // namespace Slic3r::GUI::LayerDepotMini
 diff --git a/src/slic3r/GUI/LayerDepotMiniSerial.hpp b/src/slic3r/GUI/LayerDepotMiniSerial.hpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..831a0f155f0f67c447352367ac037165c7a6a2d8
+index 0000000000000000000000000000000000000000..00d1aabee4da75a183ce3793b33c94d6ade2e404
 --- /dev/null
 +++ b/src/slic3r/GUI/LayerDepotMiniSerial.hpp
-@@ -0,0 +1,143 @@
+@@ -0,0 +1,145 @@
 +#pragma once
 +
 +#include <atomic>
@@ -28030,7 +28083,7 @@ index 0000000000000000000000000000000000000000..831a0f155f0f67c447352367ac037165
 +
 +enum class UsbStatus { ready, detected_without_port, not_detected, unavailable };
 +enum class PrintResult { completed, stopped_before_start, stopped };
-+enum class PrintSpeed { standard = 100, sport = 115, turbo = 130 };
++enum class PrintSpeed { careful = 50, quiet = 75, standard = 100, sport = 115, turbo = 130 };
 +
 +class Transport {
 +public:
@@ -28058,6 +28111,7 @@ index 0000000000000000000000000000000000000000..831a0f155f0f67c447352367ac037165
 +    std::optional<std::chrono::seconds> estimated_time;
 +    PrintSpeed speed = PrintSpeed::standard;
 +    std::optional<PrinterTimeEstimate> printer_time;
++    int fan_percent = -1;
 +};
 +
 +struct Callbacks {
@@ -28114,10 +28168,11 @@ index 0000000000000000000000000000000000000000..831a0f155f0f67c447352367ac037165
 +    // be called by a second worker to interrupt a pending acknowledgment.
 +    std::string identify();
 +    // Stop feeding the job, drain accepted moves, and verify heater shutdown.
-+    // Keep the optional request flags alive until print returns. Speed
-+    // changes apply to sliced jobs after their first layer.
++    // Keep the optional requests alive until print returns. Speed and part
++    // cooling changes apply after the first layer. Fan -1 follows G-code.
 +    PrintResult print(const std::filesystem::path &path, const std::atomic<bool> *stop_requested = nullptr,
-+                      const std::atomic<PrintSpeed> *speed_requested = nullptr);
++                      const std::atomic<PrintSpeed> *speed_requested = nullptr,
++                      const std::atomic<int> *fan_requested = nullptr);
 +
 +    // Read the cache while the USB worker is busy. Run an explicit poll on
 +    // that worker between other commands, after identify().
@@ -28152,10 +28207,10 @@ index 0000000000000000000000000000000000000000..831a0f155f0f67c447352367ac037165
 +} // namespace Slic3r::GUI::LayerDepotMini
 diff --git a/src/slic3r/GUI/LayerDepotStreamDialog.cpp b/src/slic3r/GUI/LayerDepotStreamDialog.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..ae68d2b049a4ce8e311c3fdb2ebef3c11b68eb3c
+index 0000000000000000000000000000000000000000..25793c31408613d2c9b6dd76438b7ce99447cd2b
 --- /dev/null
 +++ b/src/slic3r/GUI/LayerDepotStreamDialog.cpp
-@@ -0,0 +1,1138 @@
+@@ -0,0 +1,1208 @@
 +#include "LayerDepotStreamDialog.hpp"
 +
 +#include "GUI.hpp"
@@ -28208,7 +28263,9 @@ index 0000000000000000000000000000000000000000..ae68d2b049a4ce8e311c3fdb2ebef3c1
 +namespace Mini = LayerDepotMini;
 +using Clock = std::chrono::steady_clock;
 +
-+constexpr std::array print_speeds{Mini::PrintSpeed::standard, Mini::PrintSpeed::sport, Mini::PrintSpeed::turbo};
++constexpr std::array print_speeds{
++    Mini::PrintSpeed::standard, Mini::PrintSpeed::quiet, Mini::PrintSpeed::careful, Mini::PrintSpeed::sport, Mini::PrintSpeed::turbo};
++constexpr std::array fan_speeds{-1, 0, 25, 50, 75, 100};
 +
 +struct PrinterProgress {
 +    void update(const Mini::PrintProgress &value)
@@ -28226,6 +28283,7 @@ index 0000000000000000000000000000000000000000..ae68d2b049a4ce8e311c3fdb2ebef3c1
 +    std::atomic<bool> paused{false};
 +    std::atomic<bool> stop_requested{false};
 +    std::atomic<Mini::PrintSpeed> speed_requested{Mini::PrintSpeed::standard};
++    std::atomic<int> fan_requested{fan_speeds.front()};
 +
 +private:
 +    mutable std::mutex m_mutex;
@@ -28576,7 +28634,7 @@ index 0000000000000000000000000000000000000000..ae68d2b049a4ce8e311c3fdb2ebef3c1
 +{
 +public:
 +    Impl(LayerDepotStreamDialog &dialog, const std::filesystem::path &gcode_path, const wxString &job_name,
-+         bool allow_speed_override)
++         bool allow_print_tuning)
 +        : m_dialog(dialog), m_snapshot(gcode_path),
 +          m_job_name(job_name.IsEmpty() ? wxString("print.gcode") : job_name), m_timer(this)
 +    {
@@ -28613,23 +28671,75 @@ index 0000000000000000000000000000000000000000..ae68d2b049a4ce8e311c3fdb2ebef3c1
 +        connection->Add(m_ports_control, 1, wxALIGN_CENTER_VERTICAL | wxRIGHT, gap);
 +        connection->Add(m_reload, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, gap);
 +        connection->Add(m_connect, 0, wxALIGN_CENTER_VERTICAL);
-+        layout->Add(connection, 0, wxEXPAND | wxBOTTOM, margin);
++        layout->Add(connection, 0, wxEXPAND | wxBOTTOM, allow_print_tuning ? gap : margin);
++        if (allow_print_tuning) {
++            auto *tuning = new wxBoxSizer(wxHORIZONTAL);
++            auto add_choice = [&](const wxString &caption, const wxString &hint) {
++                auto *label = new wxStaticText(&m_dialog, wxID_ANY, caption);
++                label->SetFont(label->GetFont().Bold());
++                auto *choice = new wxChoice(&m_dialog, wxID_ANY);
++                choice->SetName(caption);
++                choice->SetToolTip(hint);
++                choice->Enable(false);
++                tuning->Add(label, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, gap);
++                tuning->Add(choice, 1, wxALIGN_CENTER_VERTICAL);
++                return choice;
++            };
++            m_speed_choice = add_choice(_L("Print speed"),
++                _L("Changes the speed of upcoming moves. Faster modes may affect print quality and extrusion."));
++            m_speed_choice->Append(wxString::Format(_L("Standard (%d%%)"), static_cast<int>(print_speeds[0])));
++            m_speed_choice->Append(wxString::Format(_L("Quiet (%d%%)"), static_cast<int>(print_speeds[1])));
++            m_speed_choice->Append(wxString::Format(_L("Careful (%d%%)"), static_cast<int>(print_speeds[2])));
++            m_speed_choice->Append(wxString::Format(_L("Sport (%d%%)"), static_cast<int>(print_speeds[3])));
++            m_speed_choice->Append(wxString::Format(_L("Turbo (%d%%)"), static_cast<int>(print_speeds[4])));
++            m_speed_choice->SetSelection(0);
++            m_speed_choice->Bind(wxEVT_CHOICE, &Impl::on_speed, this);
++
++            tuning->AddSpacer(margin);
++            m_fan_choice = add_choice(_L("Part cooling fan"),
++                _L("Overrides the part cooling fan for this print. Auto follows the sliced G-code."));
++            m_fan_choice->Append(_L("Auto (G-code)"));
++            m_fan_choice->Append(_L("Off"));
++            for (const int speed : fan_speeds)
++                if (speed > 0) m_fan_choice->Append(wxString::Format(_L("%d%%"), speed));
++            m_fan_choice->SetSelection(0);
++            m_fan_choice->Bind(wxEVT_CHOICE, &Impl::on_fan, this);
++
++            layout->Add(tuning, 0, wxEXPAND | wxBOTTOM, gap);
++            m_tuning_hint = new wxStaticText(&m_dialog, wxID_ANY, _L("Available after the first layer."),
++                                             wxDefaultPosition, wxDefaultSize, wxST_ELLIPSIZE_END | wxST_NO_AUTORESIZE);
++            layout->Add(m_tuning_hint, 0, wxEXPAND | wxBOTTOM, margin);
++        }
 +
 +        m_progress_panel = new wxPanel(&m_dialog);
 +        m_progress_panel->SetBackgroundColour(StateColor::darkModeColorFor(wxColour("#F8F8F8")));
 +        auto *progress_layout = new wxBoxSizer(wxVERTICAL);
-+        auto *progress_heading = new wxBoxSizer(wxHORIZONTAL);
-+        auto *progress_label = new wxStaticText(m_progress_panel, wxID_ANY, _L("Print progress"));
-+        progress_label->SetFont(progress_label->GetFont().Bold());
-+        progress_heading->Add(progress_label, 1, wxALIGN_CENTER_VERTICAL | wxRIGHT, gap);
-+        m_percent = new wxStaticText(m_progress_panel, wxID_ANY, wxEmptyString);
-+        m_percent->SetFont(m_percent->GetFont().Bold().Scaled(1.45f));
-+        m_percent->SetToolTip(_L("Percentage of G-code commands acknowledged by the printer."));
-+        progress_heading->Add(m_percent, 0, wxALIGN_CENTER_VERTICAL);
-+        progress_layout->Add(progress_heading, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, margin);
-+
-+        m_progress = new wxGauge(m_progress_panel, wxID_ANY, 100, wxDefaultPosition, m_dialog.FromDIP(wxSize(-1, 12)));
-+        progress_layout->Add(m_progress, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, margin);
++        auto *meters = new wxBoxSizer(wxHORIZONTAL);
++        auto add_meter = [&](const wxString &caption, const wxString &hint, wxGauge *&gauge, wxStaticText *&value) {
++            auto *column = new wxBoxSizer(wxVERTICAL);
++            auto *heading = new wxBoxSizer(wxHORIZONTAL);
++            auto *label = new wxStaticText(m_progress_panel, wxID_ANY, caption);
++            label->SetFont(label->GetFont().Bold());
++            label->SetToolTip(hint);
++            value = new wxStaticText(m_progress_panel, wxID_ANY, wxEmptyString);
++            value->SetFont(value->GetFont().Bold().Scaled(1.2f));
++            value->SetToolTip(hint);
++            heading->Add(label, 1, wxALIGN_CENTER_VERTICAL | wxRIGHT, gap);
++            heading->Add(value, 0, wxALIGN_CENTER_VERTICAL);
++            column->Add(heading, 0, wxEXPAND | wxBOTTOM, gap);
++            gauge = new wxGauge(m_progress_panel, wxID_ANY, 100, wxDefaultPosition, m_dialog.FromDIP(wxSize(-1, 12)));
++            gauge->SetName(caption);
++            gauge->SetToolTip(hint);
++            column->Add(gauge, 0, wxEXPAND);
++            meters->Add(column, 1, wxEXPAND);
++        };
++        add_meter(_L("G-code streamed"), _L("Percentage of G-code commands acknowledged by the printer."),
++                  m_stream_progress, m_stream_percent);
++        meters->AddSpacer(margin);
++        add_meter(_L("Estimated time progress"),
++                  _L("Share of the estimated print time elapsed. This can change when the remaining time is revised."),
++                  m_estimated_progress, m_estimated_percent);
++        progress_layout->Add(meters, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, margin);
 +
 +        auto *metrics = new wxBoxSizer(wxHORIZONTAL);
 +        auto add_metric = [&](wxBoxSizer *row, const wxString &caption, const wxString &hint) {
@@ -28651,29 +28761,8 @@ index 0000000000000000000000000000000000000000..ae68d2b049a4ce8e311c3fdb2ebef3c1
 +            _L("Uses the printer’s time estimate when available, including speed changes on the printer. "
 +               "The comparison in parentheses uses 100% speed. The countdown holds while the printer is paused."));
 +        m_finish_value = add_metric(forecast, _L("Estimated finish"),
-+            _L("Projected finish by this computer’s clock, with the 100% speed estimate in parentheses when speed is increased."));
++            _L("Projected finish by this computer’s clock, with the 100% speed estimate in parentheses when available."));
 +        progress_layout->Add(forecast, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, margin);
-+        if (allow_speed_override) {
-+            auto *speed_row = new wxBoxSizer(wxHORIZONTAL);
-+            auto *speed_label = new wxStaticText(m_progress_panel, wxID_ANY, _L("Print speed"));
-+            speed_label->SetFont(speed_label->GetFont().Bold());
-+            m_speed_choice = new wxChoice(m_progress_panel, wxID_ANY);
-+            m_speed_choice->SetName(_L("Print speed"));
-+            m_speed_choice->Append(wxString::Format(_L("Standard (%d%%)"), static_cast<int>(print_speeds[0])));
-+            m_speed_choice->Append(wxString::Format(_L("Sport (%d%%)"), static_cast<int>(print_speeds[1])));
-+            m_speed_choice->Append(wxString::Format(_L("Turbo (%d%%)"), static_cast<int>(print_speeds[2])));
-+            m_speed_choice->SetSelection(0);
-+            m_speed_choice->Enable(false);
-+            m_speed_choice->SetToolTip(
-+                _L("Changes the speed of upcoming moves. Faster modes may affect print quality and extrusion."));
-+            m_speed_choice->Bind(wxEVT_CHOICE, &Impl::on_speed, this);
-+            m_speed_hint = new wxStaticText(m_progress_panel, wxID_ANY, _L("Available after the first layer."),
-+                                            wxDefaultPosition, wxDefaultSize, wxST_ELLIPSIZE_END | wxST_NO_AUTORESIZE);
-+            speed_row->Add(speed_label, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, gap);
-+            speed_row->Add(m_speed_choice, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, gap);
-+            speed_row->Add(m_speed_hint, 1, wxALIGN_CENTER_VERTICAL);
-+            progress_layout->Add(speed_row, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, margin);
-+        }
 +        m_silk = new SilkAnimation(m_progress_panel);
 +        progress_layout->Add(m_silk, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, gap);
 +        m_progress_panel->SetSizer(progress_layout);
@@ -28781,8 +28870,10 @@ index 0000000000000000000000000000000000000000..ae68d2b049a4ce8e311c3fdb2ebef3c1
 +
 +    void clear_progress()
 +    {
-+        m_progress->SetValue(0);
-+        m_percent->SetLabel(wxString::Format(_L("%d%% streamed"), 0));
++        m_stream_progress->SetValue(0);
++        m_stream_percent->SetLabel(wxString::Format(_L("%d%%"), 0));
++        m_estimated_progress->SetValue(0);
++        m_estimated_percent->SetLabel(_L("—"));
 +        m_layer_value->SetLabel(_L("—"));
 +        m_time_value->SetLabel(_L("—"));
 +        m_commands_value->SetLabel(_L("—"));
@@ -28794,9 +28885,9 @@ index 0000000000000000000000000000000000000000..ae68d2b049a4ce8e311c3fdb2ebef3c1
 +    void show_progress(const Mini::PrintProgress &print, EstimateState estimate_state)
 +    {
 +        using namespace std::chrono;
-+        const int percent = print.commands == 0 ? 0
++        const int streamed_percent = print.commands == 0 ? 0
 +            : static_cast<int>(100.0 * std::min(print.acknowledged, print.commands) / print.commands);
-+        if (print.commands != 0) m_progress->SetValue(percent);
++        if (print.commands != 0) m_stream_progress->SetValue(streamed_percent);
 +        const auto now = Clock::now();
 +        const auto elapsed_time = now - m_started_at;
 +        const double elapsed = duration<double, minutes::period>(elapsed_time).count();
@@ -28811,7 +28902,7 @@ index 0000000000000000000000000000000000000000..ae68d2b049a4ce8e311c3fdb2ebef3c1
 +            label->SetLabel(value);
 +            changed = true;
 +        };
-+        set_value(m_percent, wxString::Format(_L("%d%% streamed"), percent));
++        set_value(m_stream_percent, wxString::Format(_L("%d%%"), streamed_percent));
 +        set_value(m_layer_value, print.layers == 0 ? _L("—") : wxString::Format(pair, print.layer, print.layers));
 +        set_value(m_time_value, time);
 +        set_value(m_commands_value, print.commands == 0 ? _L("—") : wxString::Format(pair, print.acknowledged, print.commands));
@@ -28826,10 +28917,13 @@ index 0000000000000000000000000000000000000000..ae68d2b049a4ce8e311c3fdb2ebef3c1
 +
 +        wxString time_remaining = _L("—");
 +        wxString finish = _L("—");
++        std::optional<int> estimated_percent;
 +        if (estimate_state == EstimateState::Finished) {
 +            time_remaining = _L("0 min");
++            estimated_percent = 100;
 +        } else if (estimate_state == EstimateState::Running) {
-+            const auto active = duration_cast<seconds>(m_pause_started.value_or(now) - m_started_at - m_paused_time);
++            const auto active_time = m_pause_started.value_or(now) - m_started_at - m_paused_time;
++            const auto active = duration_cast<seconds>(active_time);
 +            if (m_timing_speed != print.speed) {
 +                m_speed_time_saved += (active - m_speed_changed_at) * (static_cast<int>(m_timing_speed) - 100) / 100;
 +                m_speed_changed_at = active;
@@ -28846,12 +28940,21 @@ index 0000000000000000000000000000000000000000..ae68d2b049a4ce8e311c3fdb2ebef3c1
 +                const auto baseline_remaining = *print.estimated_time - active - time_saved;
 +                if (baseline_remaining > seconds::zero()) {
 +                    standard_remaining = baseline_remaining;
-+                    remaining = speed == 100 ? baseline_remaining : ceil<seconds>(baseline_remaining / (speed / 100.0));
++                    const auto scaled = baseline_remaining / (speed / 100.0);
++                    remaining = speed == 100 ? baseline_remaining
++                        : scaled >= duration<double>(seconds::max()) ? seconds::max() : ceil<seconds>(scaled);
 +                } else {
 +                    time_remaining = _L("Estimate exceeded");
++                    estimated_percent = 99;
 +                }
 +            }
 +            if (remaining) {
++                // Firmware rounds to whole minutes. A report of 0 min can
++                // still mean nearly a minute of printing remains.
++                const auto remaining_for_progress = *remaining == seconds::zero() ? seconds(30) : *remaining;
++                const double active_seconds = duration<double>(active_time).count();
++                const double total_seconds = active_seconds + duration<double>(remaining_for_progress).count();
++                estimated_percent = std::min(99, static_cast<int>(100.0 * active_seconds / total_seconds));
 +                const auto local_now = wxDateTime::Now();
 +                time_remaining = format_remaining(*remaining);
 +                finish = paused ? _L("Paused") : local_finish_time(local_now, *remaining);
@@ -28864,6 +28967,10 @@ index 0000000000000000000000000000000000000000..ae68d2b049a4ce8e311c3fdb2ebef3c1
 +                }
 +            }
 +        }
++        m_estimated_progress->SetValue(estimated_percent.value_or(0));
++        set_value(m_estimated_percent, estimated_percent
++            ? wxString::Format(estimate_state == EstimateState::Finished ? _L("%d%%") : _L("~%d%%"), *estimated_percent)
++            : _L("—"));
 +        set_value(m_remaining_value, time_remaining);
 +        set_value(m_finish_value, finish);
 +        if (changed) {
@@ -28912,11 +29019,11 @@ index 0000000000000000000000000000000000000000..ae68d2b049a4ce8e311c3fdb2ebef3c1
 +        m_close->SetLabel(printing ? _L("Hide") : _L("Close"));
 +        m_close->SetToolTip(printing ? _L("The print continues. Reopen this window from View → USB Print Status.") : wxString());
 +        m_close->Enable(m_phase != Phase::Stopping);
-+        update_speed_controls(m_counts ? m_counts->snapshot() : Mini::PrintProgress{});
++        update_tuning_controls(m_counts ? m_counts->snapshot() : Mini::PrintProgress{});
 +        fit_layout();
 +    }
 +
-+    void update_speed_controls(const Mini::PrintProgress &progress)
++    void update_tuning_controls(const Mini::PrintProgress &progress)
 +    {
 +        if (!m_speed_choice)
 +            return;
@@ -28925,16 +29032,20 @@ index 0000000000000000000000000000000000000000..ae68d2b049a4ce8e311c3fdb2ebef3c1
 +        const bool streaming = printing && progress.acknowledged < progress.commands;
 +        const bool enabled = streaming && progress.layer >= 2 && !paused;
 +        m_speed_choice->Enable(enabled);
-+        const auto requested = printing ? m_counts->speed_requested.load(std::memory_order_relaxed) : Mini::PrintSpeed::standard;
-+        const wxString hint = paused ? _L("Resume to change speed.")
-+            : enabled && requested != progress.speed ? _L("Sending to printer…")
++        m_fan_choice->Enable(enabled);
++        const bool pending = enabled && (m_counts->speed_requested.load(std::memory_order_relaxed) != progress.speed
++            || m_counts->fan_requested.load(std::memory_order_relaxed) != progress.fan_percent);
++        const wxString hint = paused ? _L("Resume to change speed or fan.")
++            : pending ? _L("Sending to printer…")
 +            : enabled ? _L("Applies to upcoming moves.")
 +            : printing && progress.commands != 0 && !streaming ? _L("Finishing queued moves.")
 +            : _L("Available after the first layer.");
 +        if (!printing && m_speed_choice->GetSelection() != 0)
 +            m_speed_choice->SetSelection(0);
-+        if (m_speed_hint->GetLabel() != hint)
-+            m_speed_hint->SetLabel(hint);
++        if (!printing && m_fan_choice->GetSelection() != 0)
++            m_fan_choice->SetSelection(0);
++        if (m_tuning_hint->GetLabel() != hint)
++            m_tuning_hint->SetLabel(hint);
 +    }
 +
 +    void on_speed(wxCommandEvent &event)
@@ -28943,7 +29054,17 @@ index 0000000000000000000000000000000000000000..ae68d2b049a4ce8e311c3fdb2ebef3c1
 +        if (m_phase == Phase::Printing && m_speed_choice->IsEnabled()
 +            && selection >= 0 && static_cast<std::size_t>(selection) < print_speeds.size()) {
 +            m_counts->speed_requested.store(print_speeds[selection], std::memory_order_relaxed);
-+            update_speed_controls(m_counts->snapshot());
++            update_tuning_controls(m_counts->snapshot());
++        }
++    }
++
++    void on_fan(wxCommandEvent &event)
++    {
++        const auto selection = event.GetSelection();
++        if (m_phase == Phase::Printing && m_fan_choice->IsEnabled()
++            && selection >= 0 && static_cast<std::size_t>(selection) < fan_speeds.size()) {
++            m_counts->fan_requested.store(fan_speeds[selection], std::memory_order_relaxed);
++            update_tuning_controls(m_counts->snapshot());
 +        }
 +    }
 +
@@ -29039,9 +29160,10 @@ index 0000000000000000000000000000000000000000..ae68d2b049a4ce8e311c3fdb2ebef3c1
 +            return;
 +        try {
 +            m_worker = std::async(std::launch::async, [session, progress = m_counts, gcode_path = m_snapshot.path,
-+                                                        allow_speed_override = m_speed_choice != nullptr] {
-+                const auto *speed = allow_speed_override ? &progress->speed_requested : nullptr;
-+                return StreamOperationResult{{}, session->print(gcode_path, &progress->stop_requested, speed)};
++                                                        allow_tuning = m_speed_choice != nullptr] {
++                const auto *speed = allow_tuning ? &progress->speed_requested : nullptr;
++                const auto *fan = allow_tuning ? &progress->fan_requested : nullptr;
++                return StreamOperationResult{{}, session->print(gcode_path, &progress->stop_requested, speed, fan)};
 +            });
 +        } catch (const std::exception &error) {
 +            show_exception(_L("Could not start the print."), error);
@@ -29151,7 +29273,7 @@ index 0000000000000000000000000000000000000000..ae68d2b049a4ce8e311c3fdb2ebef3c1
 +                        set_details(wxEmptyString);
 +                    } else if (result.print == Mini::PrintResult::stopped_before_start) {
 +                        m_phase = Phase::Complete;
-+                        m_progress->SetValue(0);
++                        m_stream_progress->SetValue(0);
 +                        set_status(_L("Print stopped before sending any job commands."));
 +                    } else {
 +                        m_phase = Phase::Complete;
@@ -29164,7 +29286,7 @@ index 0000000000000000000000000000000000000000..ae68d2b049a4ce8e311c3fdb2ebef3c1
 +                    const bool canceling = m_phase == Phase::Canceling;
 +                    const auto progress = m_counts->snapshot();
 +                    if (printing) show_progress(progress, EstimateState::Stopped);
-+                    if (progress.commands == 0) m_progress->SetValue(0);
++                    if (progress.commands == 0) m_stream_progress->SetValue(0);
 +                    const bool sent_job = printing && progress.commands != 0;
 +                    if (canceling) {
 +                        m_phase = Phase::StopUnconfirmed;
@@ -29211,12 +29333,12 @@ index 0000000000000000000000000000000000000000..ae68d2b049a4ce8e311c3fdb2ebef3c1
 +            update_controls();
 +        }
 +        if (m_phase == Phase::Connecting) {
-+            m_progress->Pulse();
++            m_stream_progress->Pulse();
 +        } else if (is_printing()) {
 +            const auto progress = m_counts->snapshot();
 +            show_progress(progress, m_phase == Phase::Printing ? EstimateState::Running : EstimateState::Stopped);
-+            update_speed_controls(progress);
-+            if (progress.commands == 0) m_progress->Pulse();
++            update_tuning_controls(progress);
++            if (progress.commands == 0) m_stream_progress->Pulse();
 +            if (m_phase == Phase::Canceling)
 +                return;
 +            if (m_counts->paused.load())
@@ -29269,24 +29391,27 @@ index 0000000000000000000000000000000000000000..ae68d2b049a4ce8e311c3fdb2ebef3c1
 +    wxPanel *m_progress_panel = nullptr;
 +    SilkAnimation *m_silk = nullptr;
 +    wxStaticText *m_link_status = nullptr;
-+    wxGauge *m_progress = nullptr;
-+    wxStaticText *m_percent = nullptr;
++    wxGauge *m_stream_progress = nullptr;
++    wxGauge *m_estimated_progress = nullptr;
++    wxStaticText *m_stream_percent = nullptr;
++    wxStaticText *m_estimated_percent = nullptr;
 +    wxStaticText *m_layer_value = nullptr;
 +    wxStaticText *m_time_value = nullptr;
 +    wxStaticText *m_commands_value = nullptr;
 +    wxStaticText *m_remaining_value = nullptr;
 +    wxStaticText *m_finish_value = nullptr;
 +    wxChoice *m_speed_choice = nullptr;
-+    wxStaticText *m_speed_hint = nullptr;
++    wxChoice *m_fan_choice = nullptr;
++    wxStaticText *m_tuning_hint = nullptr;
 +    wxStaticText *m_status = nullptr;
 +    wxTextCtrl *m_details = nullptr;
 +};
 +
 +LayerDepotStreamDialog::LayerDepotStreamDialog(wxWindow *parent, const std::filesystem::path &gcode_path,
-+                                               const wxString &job_name, bool allow_speed_override)
++                                               const wxString &job_name, bool allow_print_tuning)
 +    : wxDialog(parent, wxID_ANY, _L("Stream to Printer"), wxDefaultPosition, wxDefaultSize,
 +               wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER),
-+      m_impl(std::make_unique<Impl>(*this, gcode_path, job_name, allow_speed_override))
++      m_impl(std::make_unique<Impl>(*this, gcode_path, job_name, allow_print_tuning))
 +{}
 +
 +LayerDepotStreamDialog::~LayerDepotStreamDialog() = default;
@@ -29296,7 +29421,7 @@ index 0000000000000000000000000000000000000000..ae68d2b049a4ce8e311c3fdb2ebef3c1
 +} // namespace Slic3r::GUI
 diff --git a/src/slic3r/GUI/LayerDepotStreamDialog.hpp b/src/slic3r/GUI/LayerDepotStreamDialog.hpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..fde572ae6dc33f43f883d76e9106e8819c342cef
+index 0000000000000000000000000000000000000000..6a1907a0ceebfac6e3de8ce3059f20908695d1ca
 --- /dev/null
 +++ b/src/slic3r/GUI/LayerDepotStreamDialog.hpp
 @@ -0,0 +1,22 @@
@@ -29312,7 +29437,7 @@ index 0000000000000000000000000000000000000000..fde572ae6dc33f43f883d76e9106e881
 +{
 +public:
 +    LayerDepotStreamDialog(wxWindow *parent, const std::filesystem::path &gcode_path, const wxString &job_name,
-+                           bool allow_speed_override = true);
++                           bool allow_print_tuning = true);
 +    ~LayerDepotStreamDialog() override;
 +    bool has_active_usb_operation() const;
 +
@@ -30568,7 +30693,7 @@ index c301b06cfe3949ff8f62af37414d461d8ca1a807..e93c00a64d93c4f47c31beaf22db0ad8
      int                             m_btn_margin;
      int                             m_line_margin;
 diff --git a/src/slic3r/GUI/Plater.cpp b/src/slic3r/GUI/Plater.cpp
-index 0b67d1aa3e63ed5a853eca01f114ea0a068fa4cb..9ecb3ef388c049ceb7046b50181354d68145016c 100644
+index 0b67d1aa3e63ed5a853eca01f114ea0a068fa4cb..eae09b2df5b8dfe5bba875c471db2283d8c16a55 100644
 --- a/src/slic3r/GUI/Plater.cpp
 +++ b/src/slic3r/GUI/Plater.cpp
 @@ -291,6 +291,19 @@
@@ -30625,11 +30750,11 @@ index 0b67d1aa3e63ed5a853eca01f114ea0a068fa4cb..9ecb3ef388c049ceb7046b50181354d6
 +    bool m_live_draw_open{false};
 +    wxWeakRef<LayerDepotStreamDialog> m_stream_dialog;
 +
-+    void open_stream_dialog(const fs::path &source, const wxString &name, bool allow_speed_override = true)
++    void open_stream_dialog(const fs::path &source, const wxString &name, bool allow_print_tuning = true)
 +    {
 +        wxBusyCursor busy;
 +        m_stream_dialog = new LayerDepotStreamDialog(main_frame, std::filesystem::path(source.native()), name,
-+                                                     allow_speed_override);
++                                                     allow_print_tuning);
 +        m_stream_dialog->Show();
 +    }
 +#endif
