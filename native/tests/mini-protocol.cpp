@@ -153,6 +153,107 @@ int main(int argc, char **argv)
         assert(!updates.back().estimated_time);
     }
 
+    std::cerr << "printer ETA follows an LCD speed change without sending a speed command\n";
+    const auto eta_job = file("printer-eta.gcode", "M73 P10 R31\n; CHANGE_LAYER\nG1 X2\nG1 X3\nG1 X4\nG1 X5\n"
+        "; estimated printing time (normal mode) = 35m 0s\n");
+    {
+        auto port = std::make_unique<Fake>();
+        auto *fake = port.get();
+        int queries = 0;
+        fake->answer = [&](Fake &self, const auto &line) {
+            if (line == "M73") {
+                const auto remaining = ++queries == 1 ? "31" : "25";
+                self.reply(std::string("echo: M73 Progress: 10%;\r\n Time left: ") + remaining + "m;\r\n"
+                           " Change: 0m;\r\nok P12 B15\n");
+            } else {
+                if (line.rfind("N3 ", 0) == 0) std::this_thread::sleep_for(5100ms);
+                self.ack(line);
+            }
+        };
+        std::vector<PrintProgress> updates;
+        Callbacks callbacks;
+        callbacks.progress = [&](const PrintProgress &progress) { updates.push_back(progress); };
+        Session printer(std::move(port), std::move(callbacks));
+        printer.identify();
+        assert(printer.print(eta_job) == PrintResult::completed);
+        assert(queries == 2 && updates.size() == 6);
+        assert(updates[2].printer_time && updates[2].printer_time->remaining == 31min);
+        assert(updates[3].printer_time && updates[3].printer_time->remaining == 25min);
+        assert(updates[3].printer_time->standard_remaining == 31min);
+        assert(updates.back().acknowledged == 5 && updates.back().commands == 5);
+        assert(std::none_of(fake->sent.begin(), fake->sent.end(), [](const auto &line) {
+            return line.find("M220") != std::string::npos;
+        }));
+    }
+    for (const auto *report : {"ok\n", "echo: M73 Progress: 10%;\nok\n", "echo:Unknown command: \"M73\"\nok\n"}) {
+        auto port = std::make_unique<Fake>();
+        auto *fake = port.get();
+        fake->answer = [&](Fake &self, const auto &line) {
+            if (line == "M73") self.reply(report);
+            else self.ack(line);
+        };
+        Callbacks callbacks;
+        callbacks.progress = [](const PrintProgress &progress) {
+            assert(!progress.printer_time && progress.estimated_time == 35min);
+        };
+        Session printer(std::move(port), std::move(callbacks));
+        printer.identify();
+        assert(printer.print(eta_job) == PrintResult::completed);
+        assert(std::count(fake->sent.begin(), fake->sent.end(), "M73") == 1);
+    }
+
+    std::cerr << "print speed overrides preserve first-layer speed and numbered job progress\n";
+    const auto speed_job = file("print-speed.gcode",
+        "G28\n; CHANGE_LAYER\nG1 X2\nG1 X3\n; CHANGE_LAYER\nG1 X4\nG1 X5\nG1 X6\nG1 X7\nG1 X8\n");
+    {
+        auto port = std::make_unique<Fake>();
+        auto *fake = port.get();
+        fake->answer = [](Fake &self, const auto &line) { self.ack(line); };
+        std::atomic<PrintSpeed> requested{PrintSpeed::sport};
+        std::vector<PrintProgress> updates;
+        Callbacks callbacks;
+        callbacks.progress = [&](const PrintProgress &progress) {
+            updates.push_back(progress);
+            if (progress.acknowledged == 5 && progress.speed == PrintSpeed::sport)
+                requested = PrintSpeed::turbo;
+            if (progress.acknowledged == 6 && progress.speed == PrintSpeed::turbo)
+                requested = PrintSpeed::standard;
+            if (progress.acknowledged == 7 && progress.speed == PrintSpeed::standard)
+                requested = PrintSpeed::sport;
+        };
+        Session printer(std::move(port), std::move(callbacks));
+        printer.identify();
+        assert(printer.print(speed_job, nullptr, &requested) == PrintResult::completed);
+        std::vector<std::string> commands;
+        for (const auto &line : fake->sent)
+            commands.push_back(line.substr(0, line.find('*')));
+        assert((commands == std::vector<std::string>{
+            "M115", "N0 M110 N0", "M220 S100", "N1 G28", "N2 G1 X2", "N3 G1 X3", "N4 G1 X4", "M220 S115",
+            "N5 G1 X5", "M220 S130", "N6 G1 X6", "M220 S100", "N7 G1 X7", "M220 S115", "N8 G1 X8", "N9 M400", "M220 S100"}));
+        assert(updates.size() == 13 && updates.back().acknowledged == 8 && updates.back().commands == 8);
+        assert(updates[4].speed == PrintSpeed::standard && updates[5].speed == PrintSpeed::sport);
+    }
+    {
+        auto port = std::make_unique<Fake>();
+        auto *fake = port.get();
+        std::atomic<bool> stop{false};
+        std::atomic<PrintSpeed> requested{PrintSpeed::sport};
+        fake->answer = [&](Fake &self, const auto &line) {
+            if (line == "M220 S115") stop = true;
+            else if (line == "M604") self.reply("ok\n// action:cancel\n");
+            else if (line.rfind("M118 ", 0) == 0) self.reply(line.substr(5) + "\nok\n");
+            else if (line == "M105") self.reply("ok T:210.0 /0.0 B:58.0 /0.0\n");
+            else self.ack(line);
+        };
+        Session printer(std::move(port));
+        printer.identify();
+        assert(printer.print(speed_job, &stop, &requested) == PrintResult::stopped);
+        assert(fake->dead && std::count(fake->sent.begin(), fake->sent.end(), "M220 S100") == 2);
+        assert(std::none_of(fake->sent.begin(), fake->sent.end(), [](const std::string &line) {
+            return line.rfind("N5 ", 0) == 0;
+        }));
+    }
+
     std::cerr << "firmware gating\n";
     {
         auto port = std::make_unique<Fake>();

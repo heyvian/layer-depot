@@ -26397,10 +26397,10 @@ index 0000000000000000000000000000000000000000..cca714ed608da7fb644539eb5fe8bd22
 +} // namespace Slic3r::GUI::LayerDepotLiveDraw
 diff --git a/src/slic3r/GUI/LayerDepotMiniSerial.cpp b/src/slic3r/GUI/LayerDepotMiniSerial.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..23d8ab7736527341b8e1cb80e669f6ff0298106d
+index 0000000000000000000000000000000000000000..94dc87b10b651a188732202dc21cf7652b03406b
 --- /dev/null
 +++ b/src/slic3r/GUI/LayerDepotMiniSerial.cpp
-@@ -0,0 +1,1489 @@
+@@ -0,0 +1,1600 @@
 +#include "LayerDepotMiniSerial.hpp"
 +
 +#ifdef SLIC3R_CURRENTLY_COMPILING_GUI_MODULE
@@ -26458,6 +26458,7 @@ index 0000000000000000000000000000000000000000..23d8ab7736527341b8e1cb80e669f6ff
 +constexpr auto abort_response_timeout = 2s;
 +constexpr auto stop_cleanup_timeout = 10s;
 +constexpr auto live_step_timeout = 5s;
++constexpr auto print_time_poll_interval = 5s;
 +constexpr auto live_idle_limit = 4s;
 +constexpr auto live_temperature_poll_timeout = 1s;
 +constexpr auto live_cooldown_timeout = 5min;
@@ -26685,7 +26686,46 @@ index 0000000000000000000000000000000000000000..23d8ab7736527341b8e1cb80e669f6ff
 +    return result;
 +}
 +
-+enum class Reply { ordinary, firmware, numbered, input_shaper, position, temperatures, leveling };
++enum class Reply { ordinary, firmware, numbered, input_shaper, position, temperatures, leveling, print_time };
++
++struct PrintTimeMarker {
++    std::size_t percent;
++    std::chrono::minutes remaining;
++};
++
++struct PrintTimeMarkers {
++    void accept(std::string_view command)
++    {
++        if (!starts_with(command, "M73")) return;
++        static const std::regex marker(R"(^M73[ \t]+([PQ])([0-9]+)[ \t]+([RS])([0-9]+)(?:[ \t]|$))");
++        std::match_results<std::string_view::const_iterator> match;
++        if (!std::regex_search(command.begin(), command.end(), match, marker)) return;
++        const bool is_standard = *match[1].first == 'P';
++        if (*match[3].first != (is_standard ? 'R' : 'S')) return;
++        const auto percent = parse_number(match[2].str());
++        const auto minutes = parse_number(match[4].str());
++        if (!percent || *percent > 100 || !minutes || *minutes > max_minutes) return;
++        auto &mode = is_standard ? standard : stealth;
++        mode = PrintTimeMarker{*percent, std::chrono::minutes(*minutes)};
++    }
++
++    bool has_markers() const { return standard || stealth; }
++
++    std::optional<std::chrono::minutes> at_standard_speed(std::size_t percent) const
++    {
++        const bool standard_matches = standard && standard->percent == percent;
++        const bool stealth_matches = stealth && stealth->percent == percent;
++        if (standard_matches && stealth_matches && standard->remaining != stealth->remaining)
++            return {};
++        if (standard_matches) return standard->remaining;
++        if (stealth_matches) return stealth->remaining;
++        return {};
++    }
++
++    static constexpr std::size_t max_minutes = 60 * 24 * 248;
++    std::optional<PrintTimeMarker> standard;
++    std::optional<PrintTimeMarker> stealth;
++};
 +
 +struct HeaterReading { double actual; double target; };
 +
@@ -26696,7 +26736,26 @@ index 0000000000000000000000000000000000000000..23d8ab7736527341b8e1cb80e669f6ff
 +    std::optional<LivePoint> position;
 +    std::optional<LiveTemperatures> temperatures;
 +    std::optional<bool> leveling_enabled;
++    std::optional<std::size_t> print_percent;
++    std::optional<std::chrono::minutes> print_time_left;
 +};
++
++void read_print_time(std::string_view line, Response &result)
++{
++    if (starts_with(line, "echo:")) line = trim(line.substr(5));
++    constexpr std::string_view progress = "M73 Progress:";
++    constexpr std::string_view time_left = "Time left:";
++    if (starts_with(line, progress) && line.size() > progress.size() + 2
++        && line.substr(line.size() - 2) == "%;") {
++        const auto percent = parse_number(trim(line.substr(progress.size(), line.size() - progress.size() - 2)));
++        if (percent && *percent <= 100) result.print_percent = percent;
++    } else if (result.print_percent && starts_with(line, time_left) && line.size() > time_left.size() + 2
++               && line.substr(line.size() - 2) == "m;") {
++        const auto minutes = parse_number(trim(line.substr(time_left.size(), line.size() - time_left.size() - 2)));
++        if (minutes && *minutes <= PrintTimeMarkers::max_minutes)
++            result.print_time_left = std::chrono::minutes(*minutes);
++    }
++}
 +
 +struct PrintStopRequested {};
 +
@@ -26942,7 +27001,8 @@ index 0000000000000000000000000000000000000000..23d8ab7736527341b8e1cb80e669f6ff
 +        }
 +    }
 +
-+    PrintResult print(const std::filesystem::path &path, const std::atomic<bool> *stop_requested)
++    PrintResult print(const std::filesystem::path &path, const std::atomic<bool> *stop_requested,
++                      const std::atomic<PrintSpeed> *speed_requested)
 +    {
 +        auto operation = begin_operation();
 +        check_open();
@@ -26959,25 +27019,60 @@ index 0000000000000000000000000000000000000000..23d8ab7736527341b8e1cb80e669f6ff
 +
 +        m_leveled_bed_temperature.reset();
 +        m_printing = true;
++        bool reset_speed = false;
 +        try {
 +            const auto reset = make_frame("M110 N0", 0, 0);
 +            exchange(reset.wire, reset.number, command_timeout, Reply::ordinary, stop_requested);
 +            auto status = job.progress;
++            if (speed_requested)
++                set_print_speed(PrintSpeed::standard, stop_requested);
 +            progress(status);
 +            GcodeReader reader(input);
 +            std::size_t next_number = 1;
++            PrintTimeMarkers time_markers;
++            bool can_poll_time = true;
++            auto next_time_poll = Clock::now();
 +            while (const auto frame = reader.next()) {
++                if (speed_requested && status.layer >= 2) {
++                    const auto requested = speed_requested->load(std::memory_order_relaxed);
++                    if (requested != status.speed) {
++                        // Track a boost before sending it in case Stop interrupts its acknowledgment.
++                        reset_speed |= requested != PrintSpeed::standard;
++                        set_print_speed(requested, stop_requested);
++                        status.speed = requested;
++                        reset_speed = requested != PrintSpeed::standard;
++                        status.printer_time.reset();
++                        progress(status);
++                    }
++                }
 +                send_numbered(*frame, {}, Reply::numbered, stop_requested);
 +                next_number = frame->number + 1;
 +                status.acknowledged = frame->number;
 +                status.layer = reader.layer();
++                time_markers.accept(frame->command);
++                if (can_poll_time && status.layer != 0 && status.acknowledged < status.commands
++                    && time_markers.has_markers() && Clock::now() >= next_time_poll) {
++                    // M73 with no arguments reports the firmware's existing
++                    // time estimate, including speed changes on the printer.
++                    await_resume(stop_requested);
++                    const auto reply = exchange("M73", {}, command_timeout, Reply::print_time, stop_requested);
++                    next_time_poll = Clock::now() + print_time_poll_interval;
++                    can_poll_time = reply.print_percent.has_value();
++                    status.printer_time.reset();
++                    if (reply.print_percent && reply.print_time_left) {
++                        status.printer_time = PrinterTimeEstimate{
++                            *reply.print_time_left, time_markers.at_standard_speed(*reply.print_percent)};
++                    }
++                }
 +                progress(status);
 +            }
 +            send_numbered(make_frame("M400", next_number, 0), {}, Reply::numbered, stop_requested);
++            if (reset_speed)
++                set_print_speed(PrintSpeed::standard, stop_requested);
 +            check_open();
 +        } catch (const PrintStopRequested &) {
 +            finish_print_state();
-+            stop_print();
++            stop_print(reset_speed);
 +            close();
 +            return PrintResult::stopped;
 +        } catch (...) {
@@ -27224,7 +27319,16 @@ index 0000000000000000000000000000000000000000..23d8ab7736527341b8e1cb80e669f6ff
 +        set_paused(false);
 +    }
 +
-+    void stop_print()
++    void set_print_speed(PrintSpeed speed, const std::atomic<bool> *stop_requested)
++    {
++        // Standalone M220 does not advance the firmware's numbered G-code
++        // sequence. Serialize it between acknowledged job frames.
++        await_resume(stop_requested);
++        exchange("M220 S" + std::to_string(static_cast<int>(speed)), {}, command_timeout,
++                 Reply::ordinary, stop_requested);
++    }
++
++    void stop_print(bool reset_speed)
 +    {
 +        // M108 releases a heat wait so the firmware can process its own abort.
 +        write_command("M108");
@@ -27247,6 +27351,7 @@ index 0000000000000000000000000000000000000000..23d8ab7736527341b8e1cb80e669f6ff
 +        for (unsigned attempt = 0; attempt < 2; ++attempt) {
 +            const auto marker = "LAYER_DEPOT_STOP_" + std::to_string(Clock::now().time_since_epoch().count());
 +            for (const char *command : {"M104 S0", "M140 S0", "M107", "M400"}) write_command(command);
++            if (reset_speed) write_command("M220 S100");
 +            write_command("M118 " + marker);
 +
 +            // A late ack from the interrupted print cannot confirm cleanup.
@@ -27570,6 +27675,11 @@ index 0000000000000000000000000000000000000000..23d8ab7736527341b8e1cb80e669f6ff
 +                if (report == "Bed Leveling ON") result.leveling_enabled = true;
 +                else if (report == "Bed Leveling OFF") result.leveling_enabled = false;
 +            }
++            if (reply == Reply::print_time) {
++                if (std::regex_search(*line, unknown_command) && line->find("M73") != std::string::npos)
++                    continue;
++                read_print_time(*line, result);
++            }
 +            if (reply == Reply::input_shaper) {
 +                if (std::regex_search(*line, unknown_command)) {
 +                    rejected = true;
@@ -27652,9 +27762,10 @@ index 0000000000000000000000000000000000000000..23d8ab7736527341b8e1cb80e669f6ff
 +}
 +
 +std::string Session::identify() { return m_impl->identify(); }
-+PrintResult Session::print(const std::filesystem::path &path, const std::atomic<bool> *stop_requested)
++PrintResult Session::print(const std::filesystem::path &path, const std::atomic<bool> *stop_requested,
++                           const std::atomic<PrintSpeed> *speed_requested)
 +{
-+    return m_impl->print(path, stop_requested);
++    return m_impl->print(path, stop_requested, speed_requested);
 +}
 +std::optional<LiveTemperatures> Session::live_temperatures() const { return m_impl->live_temperatures(); }
 +void Session::poll_live_temperatures() { m_impl->poll_live_temperatures(); }
@@ -27892,10 +28003,10 @@ index 0000000000000000000000000000000000000000..23d8ab7736527341b8e1cb80e669f6ff
 +} // namespace Slic3r::GUI::LayerDepotMini
 diff --git a/src/slic3r/GUI/LayerDepotMiniSerial.hpp b/src/slic3r/GUI/LayerDepotMiniSerial.hpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..91c76e030d187b8e2955b2c9b64775ed4e15ee19
+index 0000000000000000000000000000000000000000..831a0f155f0f67c447352367ac037165c7a6a2d8
 --- /dev/null
 +++ b/src/slic3r/GUI/LayerDepotMiniSerial.hpp
-@@ -0,0 +1,133 @@
+@@ -0,0 +1,143 @@
 +#pragma once
 +
 +#include <atomic>
@@ -27919,6 +28030,7 @@ index 0000000000000000000000000000000000000000..91c76e030d187b8e2955b2c9b64775ed
 +
 +enum class UsbStatus { ready, detected_without_port, not_detected, unavailable };
 +enum class PrintResult { completed, stopped_before_start, stopped };
++enum class PrintSpeed { standard = 100, sport = 115, turbo = 130 };
 +
 +class Transport {
 +public:
@@ -27933,12 +28045,19 @@ index 0000000000000000000000000000000000000000..91c76e030d187b8e2955b2c9b64775ed
 +UsbStatus probe_mini_usb(const std::vector<Port> &ports);
 +std::unique_ptr<Transport> open_port(const std::string &name);
 +
++struct PrinterTimeEstimate {
++    std::chrono::minutes remaining;
++    std::optional<std::chrono::minutes> standard_remaining;
++};
++
 +struct PrintProgress {
 +    std::size_t acknowledged = 0;
 +    std::size_t commands = 0;
 +    std::size_t layer = 0;
 +    std::size_t layers = 0;
 +    std::optional<std::chrono::seconds> estimated_time;
++    PrintSpeed speed = PrintSpeed::standard;
++    std::optional<PrinterTimeEstimate> printer_time;
 +};
 +
 +struct Callbacks {
@@ -27995,8 +28114,10 @@ index 0000000000000000000000000000000000000000..91c76e030d187b8e2955b2c9b64775ed
 +    // be called by a second worker to interrupt a pending acknowledgment.
 +    std::string identify();
 +    // Stop feeding the job, drain accepted moves, and verify heater shutdown.
-+    // Keep the optional request flag alive until print returns.
-+    PrintResult print(const std::filesystem::path &path, const std::atomic<bool> *stop_requested = nullptr);
++    // Keep the optional request flags alive until print returns. Speed
++    // changes apply to sliced jobs after their first layer.
++    PrintResult print(const std::filesystem::path &path, const std::atomic<bool> *stop_requested = nullptr,
++                      const std::atomic<PrintSpeed> *speed_requested = nullptr);
 +
 +    // Read the cache while the USB worker is busy. Run an explicit poll on
 +    // that worker between other commands, after identify().
@@ -28031,10 +28152,10 @@ index 0000000000000000000000000000000000000000..91c76e030d187b8e2955b2c9b64775ed
 +} // namespace Slic3r::GUI::LayerDepotMini
 diff --git a/src/slic3r/GUI/LayerDepotStreamDialog.cpp b/src/slic3r/GUI/LayerDepotStreamDialog.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..0d7a837bb6677f0baf8d015dffc9aa88074c49b1
+index 0000000000000000000000000000000000000000..ae68d2b049a4ce8e311c3fdb2ebef3c11b68eb3c
 --- /dev/null
 +++ b/src/slic3r/GUI/LayerDepotStreamDialog.cpp
-@@ -0,0 +1,1034 @@
+@@ -0,0 +1,1138 @@
 +#include "LayerDepotStreamDialog.hpp"
 +
 +#include "GUI.hpp"
@@ -28046,6 +28167,7 @@ index 0000000000000000000000000000000000000000..0d7a837bb6677f0baf8d015dffc9aa88
 +#include "Widgets/StateColor.hpp"
 +
 +#include <algorithm>
++#include <array>
 +#include <atomic>
 +#include <chrono>
 +#include <cmath>
@@ -28086,6 +28208,8 @@ index 0000000000000000000000000000000000000000..0d7a837bb6677f0baf8d015dffc9aa88
 +namespace Mini = LayerDepotMini;
 +using Clock = std::chrono::steady_clock;
 +
++constexpr std::array print_speeds{Mini::PrintSpeed::standard, Mini::PrintSpeed::sport, Mini::PrintSpeed::turbo};
++
 +struct PrinterProgress {
 +    void update(const Mini::PrintProgress &value)
 +    {
@@ -28101,6 +28225,7 @@ index 0000000000000000000000000000000000000000..0d7a837bb6677f0baf8d015dffc9aa88
 +
 +    std::atomic<bool> paused{false};
 +    std::atomic<bool> stop_requested{false};
++    std::atomic<Mini::PrintSpeed> speed_requested{Mini::PrintSpeed::standard};
 +
 +private:
 +    mutable std::mutex m_mutex;
@@ -28156,6 +28281,13 @@ index 0000000000000000000000000000000000000000..0d7a837bb6677f0baf8d015dffc9aa88
 +
 +enum class Phase { Idle, Connecting, Connected, Printing, Canceling, StopUnconfirmed, Stopping, Complete };
 +enum class EstimateState { Running, Finished, Stopped };
++
++wxString format_remaining(std::chrono::seconds remaining)
++{
++    using namespace std::chrono;
++    return remaining < minutes(1) ? _L("<1 min") :
++        wxString::Format(_L("~%lld min"), static_cast<long long>(ceil<minutes>(remaining).count()));
++}
 +
 +wxString local_finish_time(const wxDateTime &now, std::chrono::seconds remaining)
 +{
@@ -28443,7 +28575,8 @@ index 0000000000000000000000000000000000000000..0d7a837bb6677f0baf8d015dffc9aa88
 +class LayerDepotStreamDialog::Impl final : public wxEvtHandler
 +{
 +public:
-+    Impl(LayerDepotStreamDialog &dialog, const std::filesystem::path &gcode_path, const wxString &job_name)
++    Impl(LayerDepotStreamDialog &dialog, const std::filesystem::path &gcode_path, const wxString &job_name,
++         bool allow_speed_override)
 +        : m_dialog(dialog), m_snapshot(gcode_path),
 +          m_job_name(job_name.IsEmpty() ? wxString("print.gcode") : job_name), m_timer(this)
 +    {
@@ -28514,9 +28647,33 @@ index 0000000000000000000000000000000000000000..0d7a837bb6677f0baf8d015dffc9aa88
 +        m_commands_value = add_metric(metrics, _L("Commands acknowledged"), wxEmptyString);
 +        progress_layout->Add(metrics, 0, wxEXPAND | wxALL, margin);
 +        auto *forecast = new wxBoxSizer(wxHORIZONTAL);
-+        m_remaining_value = add_metric(forecast, _L("Time remaining"), _L("Estimated printing time left. This countdown holds while the printer is paused."));
-+        m_finish_value = add_metric(forecast, _L("Estimated finish"), _L("Projected finish time according to this computer’s clock."));
++        m_remaining_value = add_metric(forecast, _L("Time remaining"),
++            _L("Uses the printer’s time estimate when available, including speed changes on the printer. "
++               "The comparison in parentheses uses 100% speed. The countdown holds while the printer is paused."));
++        m_finish_value = add_metric(forecast, _L("Estimated finish"),
++            _L("Projected finish by this computer’s clock, with the 100% speed estimate in parentheses when speed is increased."));
 +        progress_layout->Add(forecast, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, margin);
++        if (allow_speed_override) {
++            auto *speed_row = new wxBoxSizer(wxHORIZONTAL);
++            auto *speed_label = new wxStaticText(m_progress_panel, wxID_ANY, _L("Print speed"));
++            speed_label->SetFont(speed_label->GetFont().Bold());
++            m_speed_choice = new wxChoice(m_progress_panel, wxID_ANY);
++            m_speed_choice->SetName(_L("Print speed"));
++            m_speed_choice->Append(wxString::Format(_L("Standard (%d%%)"), static_cast<int>(print_speeds[0])));
++            m_speed_choice->Append(wxString::Format(_L("Sport (%d%%)"), static_cast<int>(print_speeds[1])));
++            m_speed_choice->Append(wxString::Format(_L("Turbo (%d%%)"), static_cast<int>(print_speeds[2])));
++            m_speed_choice->SetSelection(0);
++            m_speed_choice->Enable(false);
++            m_speed_choice->SetToolTip(
++                _L("Changes the speed of upcoming moves. Faster modes may affect print quality and extrusion."));
++            m_speed_choice->Bind(wxEVT_CHOICE, &Impl::on_speed, this);
++            m_speed_hint = new wxStaticText(m_progress_panel, wxID_ANY, _L("Available after the first layer."),
++                                            wxDefaultPosition, wxDefaultSize, wxST_ELLIPSIZE_END | wxST_NO_AUTORESIZE);
++            speed_row->Add(speed_label, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, gap);
++            speed_row->Add(m_speed_choice, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, gap);
++            speed_row->Add(m_speed_hint, 1, wxALIGN_CENTER_VERTICAL);
++            progress_layout->Add(speed_row, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, margin);
++        }
 +        m_silk = new SilkAnimation(m_progress_panel);
 +        progress_layout->Add(m_silk, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, gap);
 +        m_progress_panel->SetSizer(progress_layout);
@@ -28671,15 +28828,40 @@ index 0000000000000000000000000000000000000000..0d7a837bb6677f0baf8d015dffc9aa88
 +        wxString finish = _L("—");
 +        if (estimate_state == EstimateState::Finished) {
 +            time_remaining = _L("0 min");
-+        } else if (estimate_state == EstimateState::Running && print.estimated_time) {
++        } else if (estimate_state == EstimateState::Running) {
 +            const auto active = duration_cast<seconds>(m_pause_started.value_or(now) - m_started_at - m_paused_time);
-+            const auto remaining = *print.estimated_time - active;
-+            if (remaining <= seconds::zero()) {
-+                time_remaining = _L("Estimate exceeded");
-+            } else {
-+                time_remaining = remaining < minutes(1) ? _L("<1 min") :
-+                    wxString::Format(_L("~%lld min"), static_cast<long long>(ceil<minutes>(remaining).count()));
-+                finish = paused ? _L("Paused") : local_finish_time(wxDateTime::Now(), remaining);
++            if (m_timing_speed != print.speed) {
++                m_speed_time_saved += (active - m_speed_changed_at) * (static_cast<int>(m_timing_speed) - 100) / 100;
++                m_speed_changed_at = active;
++                m_timing_speed = print.speed;
++            }
++            const int speed = static_cast<int>(m_timing_speed);
++            std::optional<seconds> remaining;
++            std::optional<seconds> standard_remaining;
++            if (print.printer_time) {
++                remaining = print.printer_time->remaining;
++                standard_remaining = print.printer_time->standard_remaining;
++            } else if (print.estimated_time) {
++                const auto time_saved = m_speed_time_saved + (active - m_speed_changed_at) * (speed - 100) / 100;
++                const auto baseline_remaining = *print.estimated_time - active - time_saved;
++                if (baseline_remaining > seconds::zero()) {
++                    standard_remaining = baseline_remaining;
++                    remaining = speed == 100 ? baseline_remaining : ceil<seconds>(baseline_remaining / (speed / 100.0));
++                } else {
++                    time_remaining = _L("Estimate exceeded");
++                }
++            }
++            if (remaining) {
++                const auto local_now = wxDateTime::Now();
++                time_remaining = format_remaining(*remaining);
++                finish = paused ? _L("Paused") : local_finish_time(local_now, *remaining);
++                if (standard_remaining && *standard_remaining != *remaining) {
++                    // TRN: Forecast at the current print speed, followed by the forecast at standard speed.
++                    const auto comparison = _L("%s (%s at 100%%)");
++                    time_remaining = wxString::Format(comparison, time_remaining, format_remaining(*standard_remaining));
++                    if (!paused)
++                        finish = wxString::Format(comparison, finish, local_finish_time(local_now, *standard_remaining));
++                }
 +            }
 +        }
 +        set_value(m_remaining_value, time_remaining);
@@ -28730,7 +28912,39 @@ index 0000000000000000000000000000000000000000..0d7a837bb6677f0baf8d015dffc9aa88
 +        m_close->SetLabel(printing ? _L("Hide") : _L("Close"));
 +        m_close->SetToolTip(printing ? _L("The print continues. Reopen this window from View → USB Print Status.") : wxString());
 +        m_close->Enable(m_phase != Phase::Stopping);
++        update_speed_controls(m_counts ? m_counts->snapshot() : Mini::PrintProgress{});
 +        fit_layout();
++    }
++
++    void update_speed_controls(const Mini::PrintProgress &progress)
++    {
++        if (!m_speed_choice)
++            return;
++        const bool printing = m_phase == Phase::Printing;
++        const bool paused = printing && m_counts->paused.load();
++        const bool streaming = printing && progress.acknowledged < progress.commands;
++        const bool enabled = streaming && progress.layer >= 2 && !paused;
++        m_speed_choice->Enable(enabled);
++        const auto requested = printing ? m_counts->speed_requested.load(std::memory_order_relaxed) : Mini::PrintSpeed::standard;
++        const wxString hint = paused ? _L("Resume to change speed.")
++            : enabled && requested != progress.speed ? _L("Sending to printer…")
++            : enabled ? _L("Applies to upcoming moves.")
++            : printing && progress.commands != 0 && !streaming ? _L("Finishing queued moves.")
++            : _L("Available after the first layer.");
++        if (!printing && m_speed_choice->GetSelection() != 0)
++            m_speed_choice->SetSelection(0);
++        if (m_speed_hint->GetLabel() != hint)
++            m_speed_hint->SetLabel(hint);
++    }
++
++    void on_speed(wxCommandEvent &event)
++    {
++        const auto selection = event.GetSelection();
++        if (m_phase == Phase::Printing && m_speed_choice->IsEnabled()
++            && selection >= 0 && static_cast<std::size_t>(selection) < print_speeds.size()) {
++            m_counts->speed_requested.store(print_speeds[selection], std::memory_order_relaxed);
++            update_speed_controls(m_counts->snapshot());
++        }
 +    }
 +
 +    void refresh_ports()
@@ -28824,8 +29038,10 @@ index 0000000000000000000000000000000000000000..0d7a837bb6677f0baf8d015dffc9aa88
 +        if (!session)
 +            return;
 +        try {
-+            m_worker = std::async(std::launch::async, [session, progress = m_counts, gcode_path = m_snapshot.path] {
-+                return StreamOperationResult{{}, session->print(gcode_path, &progress->stop_requested)};
++            m_worker = std::async(std::launch::async, [session, progress = m_counts, gcode_path = m_snapshot.path,
++                                                        allow_speed_override = m_speed_choice != nullptr] {
++                const auto *speed = allow_speed_override ? &progress->speed_requested : nullptr;
++                return StreamOperationResult{{}, session->print(gcode_path, &progress->stop_requested, speed)};
 +            });
 +        } catch (const std::exception &error) {
 +            show_exception(_L("Could not start the print."), error);
@@ -28834,6 +29050,8 @@ index 0000000000000000000000000000000000000000..0d7a837bb6677f0baf8d015dffc9aa88
 +        m_started_at = Clock::now();
 +        m_paused_time = Clock::duration::zero();
 +        m_pause_started.reset();
++        m_speed_changed_at = m_speed_time_saved = std::chrono::seconds::zero();
++        m_timing_speed = Mini::PrintSpeed::standard;
 +        m_phase = Phase::Printing;
 +        set_status(_L("Preparing the G-code for USB printing…"));
 +        update_controls();
@@ -28997,6 +29215,7 @@ index 0000000000000000000000000000000000000000..0d7a837bb6677f0baf8d015dffc9aa88
 +        } else if (is_printing()) {
 +            const auto progress = m_counts->snapshot();
 +            show_progress(progress, m_phase == Phase::Printing ? EstimateState::Running : EstimateState::Stopped);
++            update_speed_controls(progress);
 +            if (progress.commands == 0) m_progress->Pulse();
 +            if (m_phase == Phase::Canceling)
 +                return;
@@ -29025,6 +29244,9 @@ index 0000000000000000000000000000000000000000..0d7a837bb6677f0baf8d015dffc9aa88
 +    Clock::time_point m_started_at;
 +    Clock::duration m_paused_time{};
 +    std::optional<Clock::time_point> m_pause_started;
++    std::chrono::seconds m_speed_changed_at{};
++    std::chrono::seconds m_speed_time_saved{};
++    Mini::PrintSpeed m_timing_speed = Mini::PrintSpeed::standard;
 +    Phase m_phase = Phase::Idle;
 +    bool m_emergency = false;
 +    bool m_close_after_interrupt = false;
@@ -29054,14 +29276,17 @@ index 0000000000000000000000000000000000000000..0d7a837bb6677f0baf8d015dffc9aa88
 +    wxStaticText *m_commands_value = nullptr;
 +    wxStaticText *m_remaining_value = nullptr;
 +    wxStaticText *m_finish_value = nullptr;
++    wxChoice *m_speed_choice = nullptr;
++    wxStaticText *m_speed_hint = nullptr;
 +    wxStaticText *m_status = nullptr;
 +    wxTextCtrl *m_details = nullptr;
 +};
 +
-+LayerDepotStreamDialog::LayerDepotStreamDialog(wxWindow *parent, const std::filesystem::path &gcode_path, const wxString &job_name)
++LayerDepotStreamDialog::LayerDepotStreamDialog(wxWindow *parent, const std::filesystem::path &gcode_path,
++                                               const wxString &job_name, bool allow_speed_override)
 +    : wxDialog(parent, wxID_ANY, _L("Stream to Printer"), wxDefaultPosition, wxDefaultSize,
 +               wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER),
-+      m_impl(std::make_unique<Impl>(*this, gcode_path, job_name))
++      m_impl(std::make_unique<Impl>(*this, gcode_path, job_name, allow_speed_override))
 +{}
 +
 +LayerDepotStreamDialog::~LayerDepotStreamDialog() = default;
@@ -29071,10 +29296,10 @@ index 0000000000000000000000000000000000000000..0d7a837bb6677f0baf8d015dffc9aa88
 +} // namespace Slic3r::GUI
 diff --git a/src/slic3r/GUI/LayerDepotStreamDialog.hpp b/src/slic3r/GUI/LayerDepotStreamDialog.hpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..b093c7ee9cf4c5489c13e69e2b64355a80e350b5
+index 0000000000000000000000000000000000000000..fde572ae6dc33f43f883d76e9106e8819c342cef
 --- /dev/null
 +++ b/src/slic3r/GUI/LayerDepotStreamDialog.hpp
-@@ -0,0 +1,21 @@
+@@ -0,0 +1,22 @@
 +#pragma once
 +
 +#include <filesystem>
@@ -29086,7 +29311,8 @@ index 0000000000000000000000000000000000000000..b093c7ee9cf4c5489c13e69e2b64355a
 +class LayerDepotStreamDialog final : public wxDialog
 +{
 +public:
-+    LayerDepotStreamDialog(wxWindow *parent, const std::filesystem::path &gcode_path, const wxString &job_name);
++    LayerDepotStreamDialog(wxWindow *parent, const std::filesystem::path &gcode_path, const wxString &job_name,
++                           bool allow_speed_override = true);
 +    ~LayerDepotStreamDialog() override;
 +    bool has_active_usb_operation() const;
 +
@@ -30342,7 +30568,7 @@ index c301b06cfe3949ff8f62af37414d461d8ca1a807..e93c00a64d93c4f47c31beaf22db0ad8
      int                             m_btn_margin;
      int                             m_line_margin;
 diff --git a/src/slic3r/GUI/Plater.cpp b/src/slic3r/GUI/Plater.cpp
-index 0b67d1aa3e63ed5a853eca01f114ea0a068fa4cb..ca7de91d449af652f1a74efcb50023690beb8631 100644
+index 0b67d1aa3e63ed5a853eca01f114ea0a068fa4cb..9ecb3ef388c049ceb7046b50181354d68145016c 100644
 --- a/src/slic3r/GUI/Plater.cpp
 +++ b/src/slic3r/GUI/Plater.cpp
 @@ -291,6 +291,19 @@
@@ -30388,7 +30614,7 @@ index 0b67d1aa3e63ed5a853eca01f114ea0a068fa4cb..ca7de91d449af652f1a74efcb5002369
  struct Plater::priv
  {
      // PIMPL back pointer ("Q-Pointer")
-@@ -7241,6 +7270,20 @@ struct Plater::priv
+@@ -7241,6 +7270,21 @@ struct Plater::priv
      bool m_ignore_event{false};
      bool m_slice_all{false};
      bool m_is_slicing {false};
@@ -30399,17 +30625,18 @@ index 0b67d1aa3e63ed5a853eca01f114ea0a068fa4cb..ca7de91d449af652f1a74efcb5002369
 +    bool m_live_draw_open{false};
 +    wxWeakRef<LayerDepotStreamDialog> m_stream_dialog;
 +
-+    void open_stream_dialog(const fs::path &source, const wxString &name)
++    void open_stream_dialog(const fs::path &source, const wxString &name, bool allow_speed_override = true)
 +    {
 +        wxBusyCursor busy;
-+        m_stream_dialog = new LayerDepotStreamDialog(main_frame, std::filesystem::path(source.native()), name);
++        m_stream_dialog = new LayerDepotStreamDialog(main_frame, std::filesystem::path(source.native()), name,
++                                                     allow_speed_override);
 +        m_stream_dialog->Show();
 +    }
 +#endif
      // Missing-plugin set signatures (sorted full refs joined by '\n'), one per notification. They
      // gate plugin-load re-validation and avoid needlessly recreating the notification when the set
      // is unchanged. Whether missing plugins block slicing is derived directly from PluginResolver
-@@ -7864,6 +7907,12 @@ Plater::priv::priv(Plater *q, MainFrame *main_frame)
+@@ -7864,6 +7908,12 @@ Plater::priv::priv(Plater *q, MainFrame *main_frame)
          "extruder_colour", "filament_colour", "filament_type", "filament_is_support", "material_colour", "printable_height", "extruder_printable_height", "printer_model", "printer_technology",
          // These values are necessary to construct SlicingParameters by the Canvas3D variable layer height editor.
          "layer_height", "initial_layer_print_height", "min_layer_height", "max_layer_height",
@@ -30422,7 +30649,7 @@ index 0b67d1aa3e63ed5a853eca01f114ea0a068fa4cb..ca7de91d449af652f1a74efcb5002369
          "wall_loops", "outer_wall_filament_id", "inner_wall_filament_id", "sparse_infill_density", "sparse_infill_filament_id", "top_shell_layers",
          "enable_support", "support_filament", "support_interface_filament",
          "support_top_z_distance", "support_bottom_z_distance", "raft_layers",
-@@ -10671,6 +10720,7 @@ void Plater::priv::selection_changed()
+@@ -10671,6 +10721,7 @@ void Plater::priv::selection_changed()
  
  void Plater::priv::object_list_changed()
  {
@@ -30430,7 +30657,7 @@ index 0b67d1aa3e63ed5a853eca01f114ea0a068fa4cb..ca7de91d449af652f1a74efcb5002369
      const bool export_in_progress = this->background_process.is_export_scheduled(); // || ! send_gcode_file.empty());
      // XXX: is this right?
      //const bool model_fits = view3D->get_canvas3d()->check_volumes_outside_state() == ModelInstancePVS_Inside;
-@@ -10823,6 +10873,7 @@ void Plater::priv::delete_all_objects_from_model()
+@@ -10823,6 +10874,7 @@ void Plater::priv::delete_all_objects_from_model()
  
  void Plater::priv::reset(bool apply_presets_change, bool reload_presets)
  {
@@ -30438,7 +30665,7 @@ index 0b67d1aa3e63ed5a853eca01f114ea0a068fa4cb..ca7de91d449af652f1a74efcb5002369
      // TakeSnapshot below and load_current_presets() further down each re-evaluate the
      // aggregate dirty flag against a baseline that hasn't been reset yet, so they can toggle
      // is_dirty() back and forth several times before it settles; coalesce those into one event.
-@@ -11133,7 +11184,7 @@ void Plater::priv::schedule_auto_reslice_if_needed()
+@@ -11133,7 +11185,7 @@ void Plater::priv::schedule_auto_reslice_if_needed()
      if (cfg == nullptr || !cfg->get_bool("auto_slice_after_change"))
          return;
  
@@ -30447,7 +30674,7 @@ index 0b67d1aa3e63ed5a853eca01f114ea0a068fa4cb..ca7de91d449af652f1a74efcb5002369
          return;
  
      if (model.objects.empty())
-@@ -11174,7 +11225,7 @@ void Plater::priv::trigger_auto_reslice_now()
+@@ -11174,7 +11226,7 @@ void Plater::priv::trigger_auto_reslice_now()
      if (cfg == nullptr || !cfg->get_bool("auto_slice_after_change"))
          return;
  
@@ -30456,7 +30683,7 @@ index 0b67d1aa3e63ed5a853eca01f114ea0a068fa4cb..ca7de91d449af652f1a74efcb5002369
          return;
  
      if (this->model.objects.empty())
-@@ -12575,6 +12626,12 @@ void Plater::priv::set_current_panel(wxPanel* panel, bool no_slice)
+@@ -12575,6 +12627,12 @@ void Plater::priv::set_current_panel(wxPanel* panel, bool no_slice)
  
      //BBS: add slice logic when switch to preview page
      auto do_reslice = [this, no_slice]() {
@@ -30469,7 +30696,7 @@ index 0b67d1aa3e63ed5a853eca01f114ea0a068fa4cb..ca7de91d449af652f1a74efcb5002369
              // see: Plater::priv::object_list_changed()
              // FIXME: it may be better to have a single function making this check and let it be called wherever needed
              bool export_in_progress = this->background_process.is_export_scheduled();
-@@ -12651,10 +12708,10 @@ void Plater::priv::set_current_panel(wxPanel* panel, bool no_slice)
+@@ -12651,10 +12709,10 @@ void Plater::priv::set_current_panel(wxPanel* panel, bool no_slice)
  
      // Add sidebar and toolbar collapse logic
      if (panel == view3D || panel == preview) {
@@ -30482,7 +30709,7 @@ index 0b67d1aa3e63ed5a853eca01f114ea0a068fa4cb..ca7de91d449af652f1a74efcb5002369
              preview->get_canvas3d()->enable_select_plate_toolbar(false);
          } else if (q->using_exported_file() && (q->m_valid_plates_count <= 1)) {
              preview->get_canvas3d()->enable_select_plate_toolbar(false);
-@@ -14028,6 +14085,8 @@ void Plater::priv::on_action_export_to_sdcard_all(SimpleEvent&)
+@@ -14028,6 +14086,8 @@ void Plater::priv::on_action_export_to_sdcard_all(SimpleEvent&)
  //BBS: add plate select logic
  void Plater::priv::on_plate_selected(SimpleEvent&)
  {
@@ -30491,7 +30718,7 @@ index 0b67d1aa3e63ed5a853eca01f114ea0a068fa4cb..ca7de91d449af652f1a74efcb5002369
      BOOST_LOG_TRIVIAL(debug) << __FUNCTION__ << ":received plate selected event\n" ;
      sidebar->obj_list()->on_plate_selected(partplate_list.get_curr_plate_index());
  }
-@@ -14455,9 +14514,15 @@ void Plater::priv::set_project_name(const wxString& project_name)
+@@ -14455,9 +14515,15 @@ void Plater::priv::set_project_name(const wxString& project_name)
      if (!m_project_name.IsEmpty())
          wxGetApp().mainframe->update_title_colour_after_set_title();
  #else
@@ -30508,7 +30735,7 @@ index 0b67d1aa3e63ed5a853eca01f114ea0a068fa4cb..ca7de91d449af652f1a74efcb5002369
  }
  
  void Plater::priv::update_title_dirty_status()
-@@ -14475,8 +14540,13 @@ void Plater::priv::update_title_dirty_status()
+@@ -14475,8 +14541,13 @@ void Plater::priv::update_title_dirty_status()
      wxGetApp().mainframe->SetTitle(title);
      wxGetApp().mainframe->update_title_colour_after_set_title();
  #else
@@ -30523,7 +30750,7 @@ index 0b67d1aa3e63ed5a853eca01f114ea0a068fa4cb..ca7de91d449af652f1a74efcb5002369
  #endif    
  }
  
-@@ -18355,6 +18425,367 @@ void Plater::reload_print()
+@@ -18355,6 +18426,368 @@ void Plater::reload_print()
      p->preview->reload_print();
  }
  
@@ -30880,7 +31107,8 @@ index 0b67d1aa3e63ed5a853eca01f114ea0a068fa4cb..ca7de91d449af652f1a74efcb5002369
 +    if (!has_layer_depot_design_preview() || !supports_stream_to_printer() || p->m_live_draw_open || p->m_is_slicing || p->background_process.running())
 +        return;
 +    try {
-+        p->open_stream_dialog(p->design_output->filename, "layer-depot-design.gcode");
++        // Design calculates its Z speed and extrusion limits from the generated path.
++        p->open_stream_dialog(p->design_output->filename, "layer-depot-design.gcode", false);
 +    } catch (const std::exception& error) {
 +        BOOST_LOG_TRIVIAL(error) << "Preparing Design G-code for streaming failed: " << error.what();
 +        show_error(this, _L("Could not prepare Design G-code for streaming. Generate the toolpath again."));
@@ -30891,7 +31119,7 @@ index 0b67d1aa3e63ed5a853eca01f114ea0a068fa4cb..ca7de91d449af652f1a74efcb5002369
  void Plater::refresh_belt_view()
  {
      p->preview->refresh_belt_view();
-@@ -19617,6 +20048,76 @@ void Plater::send_to_printer(bool isall)
+@@ -19617,6 +20050,76 @@ void Plater::send_to_printer(bool isall)
      p->on_action_send_to_printer(isall);
  }
  
@@ -30968,7 +31196,7 @@ index 0b67d1aa3e63ed5a853eca01f114ea0a068fa4cb..ca7de91d449af652f1a74efcb5002369
  //BBS export gcode 3mf to file
  void Plater::export_gcode_3mf(bool export_all)
  {
-@@ -20829,6 +21330,8 @@ bool Plater::is_multi_extruder_ams_empty()
+@@ -20829,6 +21332,8 @@ bool Plater::is_multi_extruder_ams_empty()
  //BBS: add multiple plate reslice logic
  void Plater::reslice()
  {
@@ -30977,7 +31205,7 @@ index 0b67d1aa3e63ed5a853eca01f114ea0a068fa4cb..ca7de91d449af652f1a74efcb5002369
      BOOST_LOG_TRIVIAL(info) << __FUNCTION__ << boost::format(", Line %1%: enter, process_completed_with_error=%2%")%__LINE__ %p->process_completed_with_error;
      // There is "invalid data" button instead "slice now"
      if (p->process_completed_with_error == p->partplate_list.get_curr_plate_index())
-@@ -21596,6 +22099,8 @@ void Plater::on_config_change(const DynamicPrintConfig &config)
+@@ -21596,6 +22101,8 @@ void Plater::on_config_change(const DynamicPrintConfig &config)
      bool imex_changed = false;
      //bool print_sequence_changed = false;
      t_config_option_keys diff_keys = p->config->diff(config);
@@ -30986,7 +31214,7 @@ index 0b67d1aa3e63ed5a853eca01f114ea0a068fa4cb..ca7de91d449af652f1a74efcb5002369
  
      size_t old_nozzle_size = 1, new_nozzle_size = 1;
      auto * opt_old = p->config->option<ConfigOptionFloats>("nozzle_diameter");
-@@ -22357,6 +22862,8 @@ void Plater::changed_objects(const std::vector<size_t>& object_idxs)
+@@ -22357,6 +22864,8 @@ void Plater::changed_objects(const std::vector<size_t>& object_idxs)
      if (object_idxs.empty())
          return;
  
@@ -30995,7 +31223,7 @@ index 0b67d1aa3e63ed5a853eca01f114ea0a068fa4cb..ca7de91d449af652f1a74efcb5002369
      p->partplate_list.invalidate_exclusion_volume_previews();
  
      for (size_t obj_idx : object_idxs) {
-@@ -23238,6 +23745,7 @@ void Plater::open_platesettings_dialog(wxCommandEvent& evt) {
+@@ -23238,6 +23747,7 @@ void Plater::open_platesettings_dialog(wxCommandEvent& evt) {
          auto bt_sel = dlg.get_bed_type_choice();
          if (old_bed_type != bt_sel) {
              curr_plate->set_bed_type(bt_sel);
