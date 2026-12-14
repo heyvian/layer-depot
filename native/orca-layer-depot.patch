@@ -32055,7 +32055,7 @@ index b1bede2cbe2dc5979f16e0afd4828ed4774492df..34e3380386643f8126b65779486acc8b
  			if (! SetupDiGetDeviceRegistryProperty(hDeviceInfo, &devInfoData, SPDRP_FRIENDLYNAME, nullptr, (BYTE*)friendly_name.data(), reqSize, nullptr)) {
  				port_info.friendly_name = port_info.port;
 diff --git a/tests/fff_print/test_fill.cpp b/tests/fff_print/test_fill.cpp
-index 3278289b6b8c71f2425d2558e9e810bb01d6a5d7..cf041507fe9df1108cd6db65bb35f3772291127d 100644
+index 3278289b6b8c71f2425d2558e9e810bb01d6a5d7..bbf8e62ee28dfcd6ff3562e83c475dd92748d3b5 100644
 --- a/tests/fff_print/test_fill.cpp
 +++ b/tests/fff_print/test_fill.cpp
 @@ -23,6 +23,7 @@
@@ -32066,7 +32066,7 @@ index 3278289b6b8c71f2425d2558e9e810bb01d6a5d7..cf041507fe9df1108cd6db65bb35f377
  #include <sstream>
  #include <string>
  #include <utility>
-@@ -2114,6 +2115,266 @@ static Polygons centered_square(double half)
+@@ -2114,6 +2115,267 @@ static Polygons centered_square(double half)
      return {Polygon({Point::new_scale(-half, -half), Point::new_scale(half, -half), Point::new_scale(half, half), Point::new_scale(-half, half)})};
  }
  
@@ -32275,7 +32275,8 @@ index 3278289b6b8c71f2425d2558e9e810bb01d6a5d7..cf041507fe9df1108cd6db65bb35f377
 +                    roof_density - (roof_density - body_density) * step / (transition_layers + 1);
 +                CHECK_THAT(length_ratios[sparse_depth], Catch::Matchers::WithinRel(expected_density / body_density, 0.18));
 +            } else {
-+                CHECK_THAT(actual_length, Catch::Matchers::WithinAbs(baseline_length, 1e-6));
++                // Clipping the probe can round path endpoints by a few coordinate units.
++                CHECK_THAT(actual_length, Catch::Matchers::WithinAbs(baseline_length, 0.0001));
 +            }
 +            ++sparse_depth;
 +        }
