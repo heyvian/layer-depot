@@ -31,21 +31,21 @@ for layer from highest to lowest:
 
 1. Make one solid with a **64 × 32 mm** footprint. Use a **12 mm** roof over one 32 × 32 mm half and a **20 mm** roof over the other half. Keep the faces flat and the base on the bed.
 2. Use the same **Prusa MINI 0.4 nozzle** printer preset and PLA for both slices. Set the first and subsequent layer heights to **0.20 mm**, top shell layers to **4**, top shell thickness to **0.80 mm**, and sparse infill to **15% Rectilinear**. Leave infill combination off for this comparison.
-3. Slice with roof density at **0%**, then change only roof density to **45%**. Keep the roof depth at **5**.
+3. Slice with roof density at **0%**, then change only roof density to **45%**. Use **25 roof infill layers**, giving a 5 mm band below each solid shell at this layer height.
 4. In **Preview**, keep **Sparse infill** visible under **Line Type** and hide the remaining toolpaths. Show the full layer range and rotate to an axonometric view.
 5. For the translucent view, turn on **Translucent filaments** under **Preferences → Graphics → G-code Preview**, use the filament color swatch to set its opacity to about 20%, and switch Preview from **Line Type** to **Filament**. The visibility filters carry over.
 
-![Layer Depot Strength settings showing 15% sparse infill, 45% roof infill and five roof layers](roof-infill-settings.png)
+![Layer Depot Strength settings showing 15% sparse infill, 45% roof infill and 25 roof layers](roof-infill-settings.png)
 
 | Roof infill off | Roof infill at 45% |
 | --- | --- |
 | ![Axonometric Preview of the full sparse infill stack with even density](roof-infill-preview-before.png) | ![Matched full-height Preview showing tighter paths at both roof bands](roof-infill-preview-after.png) |
 
-Both captures use the published Windows package under Wine and show the full layer range from Z 0.20 to 20.00 mm. Only **Sparse infill** is visible, drawn at 21% opacity so the layers underneath show through. The 45% slice shows denser paths under both roofs, with the original 15% infill below each band.
+Both captures use the published Windows package under Wine and show the full layer range from Z 0.20 to 20.00 mm. Only **Sparse infill** is visible, drawn at 21% opacity so the layers underneath show through. The 45% slice shows a 5 mm band under both roofs, with 15% infill below each band.
 
-![Schematic cross-section showing two independent five-layer bands beneath separate roofs](roof-infill-diagram.png)
+![Schematic cross-section showing separate 5 mm bands beneath both roofs](roof-infill-diagram.png)
 
-The released slicer produced 181.4 mm of sparse extrusion path with roof infill off and 543.9 mm with it on, measured inside a central 24 × 20 mm area under each roof. The increases appeared across five layers per roof, at Z 10.4–11.2 mm and Z 18.4–19.2 mm respectively.
+The released slicer produced 181.4 mm of sparse extrusion path with roof infill off and 543.9 mm with it on, measured inside a central 24 × 20 mm area under each roof. The increases appeared across 25 layers per roof, at Z 6.4–11.2 mm and Z 14.4–19.2 mm respectively. The Z values mark the top of each printed layer.
 
 ## Verify a port
 
