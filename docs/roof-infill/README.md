@@ -32,15 +32,16 @@ for layer from highest to lowest:
 1. Make one solid with a **64 × 32 mm** footprint. Use a **12 mm** roof over one 32 × 32 mm half and a **20 mm** roof over the other half. Keep the faces flat and the base on the bed.
 2. Use the same **Prusa MINI 0.4 nozzle** printer preset and PLA for both slices. Set the first and subsequent layer heights to **0.20 mm**, top shell layers to **4**, top shell thickness to **0.80 mm**, and sparse infill to **15% Rectilinear**. Leave infill combination off for this comparison.
 3. Slice with roof density at **0%**, then change only roof density to **45%**. Keep the roof depth at **5**.
-4. In **Preview**, hide the inner and outer wall toolpaths under **Line Type**, then inspect **layer 54, Z 10.80 mm**. The 45% slice should show tighter sparse spacing beneath the 12 mm roof while the tall half on that layer remains at 15%. Inspect the layers immediately below the upper shell, around **Z 18.80 mm**, to see the higher band on the 20 mm half.
+4. In **Preview**, keep **Sparse infill** visible under **Line Type** and hide the remaining toolpaths. Show the full layer range and rotate to an axonometric view.
+5. For the translucent view, turn on **Translucent filaments** under **Preferences → Graphics → G-code Preview**, use the filament color swatch to set its opacity to about 20%, and switch Preview from **Line Type** to **Filament**. The visibility filters carry over.
 
 ![Layer Depot Strength settings showing 15% sparse infill, 45% roof infill and five roof layers](roof-infill-settings.png)
 
 | Roof infill off | Roof infill at 45% |
 | --- | --- |
-| ![Axonometric Preview with equally spaced paths across both halves of layer 54](roof-infill-preview-before.png) | ![Matched Preview with denser paths only under the short roof](roof-infill-preview-after.png) |
+| ![Axonometric Preview of the full sparse infill stack with even density](roof-infill-preview-before.png) | ![Matched full-height Preview showing tighter paths at both roof bands](roof-infill-preview-after.png) |
 
-The screenshots use the published Windows package under Wine. Both Preview captures use the same axonometric camera and show layer 54 with inner and outer wall paths hidden.
+Both captures use the published Windows package under Wine and show the full layer range from Z 0.20 to 20.00 mm. Only **Sparse infill** is visible, drawn at 21% opacity so the layers underneath show through. The 45% slice shows denser paths under both roofs, with the original 15% infill below each band.
 
 ![Schematic cross-section showing two independent five-layer bands beneath separate roofs](roof-infill-diagram.png)
 
