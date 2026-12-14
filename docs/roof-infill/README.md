@@ -1,6 +1,6 @@
 # Automatic roof infill in Layer Depot
 
-Layer Depot adds roof infill in the native Windows x64 build for `native-v0.3.16`. It is based on OrcaSlicer v2.5.3 at `40c05129f566f3aef354ef4f9a6b3761fc678365`. The implementation is recorded in the Layer Depot patch at `1a4885df9b885b9f4cc768d697ded049f1d65841`. [Native Windows releases](https://github.com/heyvian/layer-depot/releases?q=native-v&expanded=true) · [Pinned OrcaSlicer source](https://github.com/OrcaSlicer/OrcaSlicer/tree/40c05129f566f3aef354ef4f9a6b3761fc678365) · [Layer Depot patch](https://github.com/heyvian/layer-depot/blob/1a4885df9b885b9f4cc768d697ded049f1d65841/native/orca-layer-depot.patch)
+Layer Depot adds roof infill in the native Windows x64 build for `native-v0.3.16`. It is based on OrcaSlicer v2.5.3 at `40c05129f566f3aef354ef4f9a6b3761fc678365`. The implementation is recorded in the Layer Depot patch at `1a4885df9b885b9f4cc768d697ded049f1d65841`. [Layer Depot 0.3.16 for Windows](https://github.com/heyvian/layer-depot/releases/tag/native-v0.3.16) · [Pinned OrcaSlicer source](https://github.com/OrcaSlicer/OrcaSlicer/tree/40c05129f566f3aef354ef4f9a6b3761fc678365) · [Layer Depot patch](https://github.com/heyvian/layer-depot/blob/1a4885df9b885b9f4cc768d697ded049f1d65841/native/orca-layer-depot.patch)
 
 ## Behavior and settings
 
@@ -32,9 +32,19 @@ for layer from highest to lowest:
 1. Make one solid with a **64 × 32 mm** footprint. Use a **12 mm** roof over one 32 × 32 mm half and a **20 mm** roof over the other half. Keep the faces flat and the base on the bed.
 2. Use the same **Prusa MINI 0.4 nozzle** printer preset and PLA for both slices. Set the first and subsequent layer heights to **0.20 mm**, top shell layers to **4**, top shell thickness to **0.80 mm**, and sparse infill to **15% Rectilinear**. Leave infill combination off for this comparison.
 3. Slice with roof density at **0%**, then change only roof density to **45%**. Keep the roof depth at **5**.
-4. In **Preview**, choose **Line Type** and inspect **layer 54, Z 10.80 mm**. The 45% slice should show tighter sparse spacing beneath the 12 mm roof while the tall half on that layer remains at 15%. Inspect the layers immediately below the upper shell, around **Z 18.80 mm**, to see the higher band on the 20 mm half.
+4. In **Preview**, hide the inner and outer wall toolpaths under **Line Type**, then inspect **layer 54, Z 10.80 mm**. The 45% slice should show tighter sparse spacing beneath the 12 mm roof while the tall half on that layer remains at 15%. Inspect the layers immediately below the upper shell, around **Z 18.80 mm**, to see the higher band on the 20 mm half.
+
+![Layer Depot Strength settings showing 15% sparse infill, 45% roof infill and five roof layers](roof-infill-settings.png)
+
+| Roof infill off | Roof infill at 45% |
+| --- | --- |
+| ![Axonometric Preview with equally spaced paths across both halves of layer 54](roof-infill-preview-before.png) | ![Matched Preview with denser paths only under the short roof](roof-infill-preview-after.png) |
+
+The screenshots use the published Windows package under Wine. Both Preview captures use the same axonometric camera and show layer 54 with inner and outer wall paths hidden.
 
 ![Schematic cross-section showing two independent five-layer bands beneath separate roofs](roof-infill-diagram.png)
+
+The released slicer produced 181.4 mm of sparse extrusion path with roof infill off and 543.9 mm with it on, measured inside a central 24 × 20 mm area under each roof. The increases appeared across five layers per roof, at Z 10.4–11.2 mm and Z 18.4–19.2 mm respectively.
 
 ## Verify a port
 
@@ -48,6 +58,6 @@ For a focused run, pass the Catch2 selector `[RoofInfill]` to the built `fff_pri
 
 ## Limits and related work
 
-Bridge classification and anchor calculations use the regular infill settings because they run before roof marking. Arbitrary density changes can shift the pattern at the first denser layer. Physical print testing of that transition is pending. This implementation covers one model-infill band. [Orca issue #7454](https://github.com/OrcaSlicer/OrcaSlicer/issues/7454) also discusses graduated support density and multiple steps.
+Bridge classification and anchor calculations use the regular infill settings because they run before roof marking. Arbitrary density changes can shift the pattern at the first denser layer. Physical print testing of that transition is pending. This implementation covers one model-infill band. The broader upstream discussion includes graduated density and multiple steps. [Orca issue #7454](https://github.com/OrcaSlicer/OrcaSlicer/issues/7454)
 
 Upstream PR #15343 approaches the same roof support problem with a maximum bridge span and density doubling for eligible patterns. It is a useful reference for preserving line alignment and testing the transition between densities. [Orca PR #15343](https://github.com/OrcaSlicer/OrcaSlicer/pull/15343)
