@@ -6,6 +6,8 @@ Layer Depot adds roof infill in the native Windows x64 build for `native-v0.3.16
 
 In **Prepare → Process → Strength → Infill**, **Sparse infill density** controls the body of the part. **Roof infill density** sets a separate density beneath each detected top shell. Its default is **0%**, which disables the feature. **Roof infill layers** defaults to **5** consecutive sparse layers below each shell. Depth follows the sliced layers even when layer heights vary. Equal body and roof densities leave the slice unchanged. The bands follow each roof’s XY footprint at its own height. [Config definitions](https://github.com/heyvian/layer-depot/blob/1a4885df9b885b9f4cc768d697ded049f1d65841/native/orca-layer-depot.patch#L19127-L19145) · [Strength tab](https://github.com/heyvian/layer-depot/blob/1a4885df9b885b9f4cc768d697ded049f1d65841/native/orca-layer-depot.patch#L31917-L31925) · [Control enablement](https://github.com/heyvian/layer-depot/blob/1a4885df9b885b9f4cc768d697ded049f1d65841/native/orca-layer-depot.patch#L19593-L19607)
 
+**Roof infill transition layers** adds a ramp below the full-density band in Layer Depot 0.3.17. The setting counts additional sparse layers and defaults to zero. With 15% body infill, 45% roof infill, and three transition layers, the densities from the body up to the full band are 15%, 22.5%, 30%, 37.5%, and 45%. The ramp follows the roof footprint and stops where sparse fill is interrupted.
+
 The band uses the selected sparse pattern where it supports local density. Adaptive Cubic, Support Cubic, Lightning, Locked Zag and 100% roof density use Rectilinear in the band. Gyroid, TPMS-D and TPMS-FK retain their pattern at the fixed roof density. Their adaptive density gradient still applies to the body where enabled. [Fill pattern dispatch](https://github.com/heyvian/layer-depot/blob/1a4885df9b885b9f4cc768d697ded049f1d65841/native/orca-layer-depot.patch#L19024-L19035) · [TPMS handling](https://github.com/heyvian/layer-depot/blob/1a4885df9b885b9f4cc768d697ded049f1d65841/native/orca-layer-depot.patch#L19039-L19057)
 
 ## Implementation
@@ -31,7 +33,7 @@ for layer from highest to lowest:
 
 1. Make one solid with a **64 × 32 mm** footprint. Use a **12 mm** roof over one 32 × 32 mm half and a **20 mm** roof over the other half. Keep the faces flat and the base on the bed.
 2. Use the same **Prusa MINI 0.4 nozzle** printer preset and PLA for both slices. Set the first and subsequent layer heights to **0.20 mm**, top shell layers to **4**, top shell thickness to **0.80 mm**, and sparse infill to **15% Rectilinear**. Leave infill combination off for this comparison.
-3. Slice with roof density at **0%**, then change only roof density to **45%**. Use **25 roof infill layers**, giving a 5 mm band below each solid shell at this layer height.
+3. Slice with roof density at **0%**, then change only roof density to **45%**. Use **25 roof infill layers**, giving a 5 mm band below each solid shell at this layer height. Set the transition to **0** to reproduce these screenshots.
 4. In **Preview**, keep **Sparse infill** visible under **Line Type** and hide the remaining toolpaths. Show the full layer range and rotate to an axonometric view.
 5. For the translucent view, turn on **Translucent filaments** under **Preferences → Graphics → G-code Preview**, use the filament color swatch to set its opacity to about 20%, and switch Preview from **Line Type** to **Filament**. The visibility filters carry over.
 
@@ -59,6 +61,6 @@ For a focused run, pass the Catch2 selector `[RoofInfill]` to the built `fff_pri
 
 ## Limits and related work
 
-Bridge classification and anchor calculations use the regular infill settings because they run before roof marking. Arbitrary density changes can shift the pattern at the first denser layer. Physical print testing of that transition is pending. This implementation covers one model-infill band. The broader upstream discussion includes graduated density and multiple steps. [Orca issue #7454](https://github.com/OrcaSlicer/OrcaSlicer/issues/7454)
+Bridge classification and anchor calculations use the regular infill settings because they run before roof marking. Arbitrary density changes can shift the pattern at the first denser layer. Physical print testing of density transitions is pending. The ramp interpolates the requested density between layers. When the infill generator changes its line spacing or phase, consecutive layers may have different line positions. The broader upstream discussion includes graduated density and multiple steps. [Orca issue #7454](https://github.com/OrcaSlicer/OrcaSlicer/issues/7454)
 
 Upstream PR #15343 approaches the same roof support problem with a maximum bridge span and density doubling for eligible patterns. It is a useful reference for preserving line alignment and testing the transition between densities. [Orca PR #15343](https://github.com/OrcaSlicer/OrcaSlicer/pull/15343)
