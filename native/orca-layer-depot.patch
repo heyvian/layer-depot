@@ -31987,7 +31987,7 @@ index b1bede2cbe2dc5979f16e0afd4828ed4774492df..34e3380386643f8126b65779486acc8b
  			if (! SetupDiGetDeviceRegistryProperty(hDeviceInfo, &devInfoData, SPDRP_FRIENDLYNAME, nullptr, (BYTE*)friendly_name.data(), reqSize, nullptr)) {
  				port_info.friendly_name = port_info.port;
 diff --git a/tests/fff_print/test_fill.cpp b/tests/fff_print/test_fill.cpp
-index 3278289b6b8c71f2425d2558e9e810bb01d6a5d7..0a3c04eb1c675fdd1299fc23190d909faeebc836 100644
+index 3278289b6b8c71f2425d2558e9e810bb01d6a5d7..30c7a0ff46d69b742bf72025a2613415e29b1036 100644
 --- a/tests/fff_print/test_fill.cpp
 +++ b/tests/fff_print/test_fill.cpp
 @@ -2114,6 +2114,190 @@ static Polygons centered_square(double half)
@@ -32103,8 +32103,8 @@ index 3278289b6b8c71f2425d2558e9e810bb01d6a5d7..0a3c04eb1c675fdd1299fc23190d909f
 +        const auto &roof_regions = roof_object.get_layer(i)->regions();
 +        REQUIRE(base_regions.size() == roof_regions.size());
 +        for (size_t region = 0; region < base_regions.size(); ++region)
-+            CHECK_THAT(unscale<double>(roof_regions[region]->perimeters.length()),
-+                       Catch::Matchers::WithinAbs(unscale<double>(base_regions[region]->perimeters.length()), 1e-6));
++            CHECK_THAT(total_length(roof_regions[region]->perimeters.as_polylines()),
++                       Catch::Matchers::WithinAbs(total_length(base_regions[region]->perimeters.as_polylines()), scale_(1e-6)));
 +    }
 +
 +    const std::array<double, 3> centers{-24., 24., 0.};

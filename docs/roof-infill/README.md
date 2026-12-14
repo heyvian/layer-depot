@@ -44,7 +44,7 @@ The Windows workflow builds OrcaSlicer with `build_win.bat --tests` and the work
 bash scripts/run_unit_tests.sh build/tests Release
 ```
 
-For a focused run, pass the Catch2 selector `[RoofInfill]` to the built `fff_print_tests` executable. The cases check marked layers and generated sparse paths at different roof heights, Rectilinear and Gyroid, two layer heights, preserved perimeter lengths, infill combination outside the band, and exact recovery of baseline sparse paths after switching roof infill off. [Roof infill tests](https://github.com/heyvian/layer-depot/blob/1a4885df9b885b9f4cc768d697ded049f1d65841/native/orca-layer-depot.patch#L32080-L32179)
+For a focused run, pass the Catch2 selector `[RoofInfill]` to the built `fff_print_tests` executable. The cases check marked layers and generated sparse paths at different roof heights, Rectilinear and Gyroid, two layer heights, preserved perimeter lengths, infill combination outside the band, and exact recovery of baseline sparse paths after switching roof infill off. [Roof infill tests](../../native/orca-layer-depot.patch#L32080-L32179)
 
 ## Limits and related work
 
